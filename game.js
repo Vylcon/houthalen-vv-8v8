@@ -1465,7 +1465,7 @@ function releaseCharge() {
   if (!charging) return;
   const kind = chargeKind, pw = charge;
   charging = false; charge = 0; chargeKind = null;
-  if (kind === 'shoot') userShoot(pw);
+  if (kind === 'shoot') { if (ball.owner === controlled) userShoot(pw); else userSlideTackle(); }
   else if (kind === 'pass') userPass(pw);
 }
 
@@ -1620,6 +1620,7 @@ const state = {
 };
 let lastTouchTeam = 0;
 let lastKicker = null;
+let sinceShot = 99, passTarget = null, gkDive = null, slideCd = 0;
 
 const ui = {
   score: document.getElementById('score'),
@@ -1744,7 +1745,7 @@ function switchPlayer(manual) {
     }
   } else {
     if (!ball.owner || ball.owner.team !== 0) {
-      if (cand[0] !== controlled && (!controlled || cand[0].pos.distanceTo(ball.pos) < controlled.pos.distanceTo(ball.pos) - 1.2))
+      if (cand[0] !== controlled && (!controlled || cand[0].pos.distanceTo(ball.pos) < controlled.pos.distanceTo(ball.pos) - 1.0))
         controlled = cand[0];
     }
   }
@@ -1779,7 +1780,32 @@ function userShoot(power) {
   const pw = 16 + power * 15;
   kickBall(p, dir, pw, 2 + power * 3.6, curl);
   state.stats.shots[0]++;
+  sinceShot = 0;
   p.facing.copy(dir).normalize();
+}
+
+function userSlideTackle() {
+  if (state.phase !== 'play' || slideCd > 0) return;
+  const carrier = ball.owner && ball.owner.team !== 0 ? ball.owner : null;
+  if (!carrier) { slideCd = 0.4; return; }
+  const d = controlled.pos.distanceTo(carrier.pos);
+  if (d > 2.6) { slideCd = 0.4; return; }
+  slideCd = 1.9;
+  controlled.kickAnim = 0.4;
+  sfxKick(12);
+  if (d < 1.5 && Math.random() < 0.62) {
+    ball.owner = null;
+    ball.vel.set((Math.random() - 0.5) * 3, 1 + Math.random(), 2.5 + Math.random() * 3);
+    lastTouchTeam = 0;
+    lastKicker = controlled;
+    controlled.kickCd = 0.3;
+  }
+}
+
+function worldMove() {
+  if (touch.active) return { x: touch.y, z: touch.x };
+  return { x: (keys['KeyW'] || keys['ArrowUp'] ? 1 : 0) - (keys['KeyS'] || keys['ArrowDown'] ? 1 : 0),
+    z: (keys['KeyD'] || keys['ArrowRight'] ? 1 : 0) - (keys['KeyA'] || keys['ArrowLeft'] ? 1 : 0) };
 }
 
 function userPass(power) {
@@ -1787,49 +1813,81 @@ function userPass(power) {
   if (state.phase !== 'play' || ball.owner !== p) return;
   const mate = bestPassTarget(p);
   if (!mate) return;
-  const target = mate.pos.clone().add(mate.vel.clone().multiplyScalar(0.35));
+  const target = mate.pos.clone().addScaledVector(mate.vel, 0.45);
   const dir = target.sub(p.pos); dir.y = 0;
   const d = dir.length();
-  const mult = 1 + (power || 0) * 1.1;
-  const pw = Math.min(24, (7 + d * 0.85) * mult);
-  const lift = Math.min(3.2, d * 0.08 + (power || 0) * 1.4);
-  kickBall(p, dir, pw, lift);
+  const pw = THREE.MathUtils.clamp(d * 0.62 + 7, 11, 18) * (1 + (power || 0) * 1.1);
+  const t = d / pw;
+  kickBall(p, dir, pw, d > 11 ? 4.905 * t * 0.45 : 0.2);
+  passTarget = mate;
 }
 
 function userThrough(power) {
   const p = controlled;
   if (state.phase !== 'play' || ball.owner !== p) return;
-  let best = null, bs = -1e9;
+  const mv = worldMove();
+  const aimLen = Math.hypot(mv.x, mv.z);
+  let best = null, bs = -1e9, btgt = null;
   for (const m of players) {
     if (m.team !== 0 || m === p || m.isGK || m.sinBin > 0) continue;
-    const d = m.pos.distanceTo(p.pos);
-    if (d < 4 || d > 40) continue;
-    const s = m.pos.z * 1.2 - d * 0.15;
-    if (s > bs) { bs = s; best = m; }
+    const ax = m.pos.x + m.vel.x * 0.7;
+    const az = m.pos.z + m.vel.z * 0.7 + 5.5;
+    if (Math.abs(ax) > FIELD.hw - 1 || Math.abs(az) > FIELD.hl - 0.7) continue;
+    const d0 = Math.hypot(p.pos.x - ax, p.pos.z - az);
+    if (d0 < 4.7 || d0 > 28) continue;
+    if (az - p.pos.z < 1.3) continue;
+    let s = (az - p.pos.z) * 0.09;
+    let space = 25;
+    for (const o of players) {
+      if (o.team === 0) continue;
+      const od = o.pos.distanceToSquared(m.pos);
+      if (od < space) space = od;
+    }
+    s += Math.min(space, 12) * 0.13;
+    if (aimLen > 0.2) {
+      const tx = (ax - p.pos.x) / d0, tz = (az - p.pos.z) / d0;
+      s += ((tx * mv.x + tz * mv.z) / aimLen) * 1.6;
+    }
+    if (s > bs) { bs = s; best = m; btgt = new THREE.Vector3(ax, 0, az); }
   }
   if (!best) return;
-  const lead = best.pos.clone().addScaledVector(best.vel, 0.9);
-  lead.z += 2.5;
-  const dir = lead.sub(p.pos); dir.y = 0;
+  const dir = btgt.clone().sub(p.pos); dir.y = 0;
   const d = dir.length() || 1;
-  kickBall(p, dir, Math.min(22, 11 + d * 0.45) * (0.85 + power * 0.3), Math.min(1.4, d * 0.03));
+  const pw = THREE.MathUtils.clamp(d * 0.7 + 9, 14, 23) * (0.85 + power * 0.3);
+  const t = d / pw;
+  kickBall(p, dir, pw, d > 13 ? 4.905 * t * 0.35 : 0.15);
+  passTarget = best;
   p.facing.copy(dir).normalize();
 }
 
 function userLob(power) {
   const p = controlled;
   if (state.phase !== 'play' || ball.owner !== p) return;
-  let best = null, bd = 12;
+  let best = null, bs = -1e9, btgt = null;
   for (const m of players) {
     if (m.team !== 0 || m === p || m.isGK || m.sinBin > 0) continue;
-    const d = m.pos.distanceTo(p.pos);
-    if (d > bd) { bd = d; best = m; }
+    const ax = m.pos.x + m.vel.x * 0.7;
+    const az = m.pos.z + m.vel.z * 0.7 + 7.3;
+    if (Math.abs(ax) > FIELD.hw - 1 || Math.abs(az) > FIELD.hl - 0.7) continue;
+    const d0 = Math.hypot(p.pos.x - ax, p.pos.z - az);
+    if (d0 < 6 || d0 > 30) continue;
+    let s = (az - p.pos.z) * 0.09;
+    let space = 25;
+    for (const o of players) {
+      if (o.team === 0) continue;
+      const od = o.pos.distanceToSquared(m.pos);
+      if (od < space) space = od;
+    }
+    s += Math.min(space, 12) * 0.13;
+    if (s > bs) { bs = s; best = m; btgt = new THREE.Vector3(ax, 0, az); }
   }
   if (!best) return;
-  const target = best.pos.clone().addScaledVector(best.vel, 0.5);
-  const dir = target.sub(p.pos); dir.y = 0;
+  const dir = btgt.clone().sub(p.pos); dir.y = 0;
   const d = dir.length() || 1;
-  kickBall(p, dir, Math.min(24, 8 + d * 0.75) * (0.85 + power * 0.3), 5.2);
+  const pw = THREE.MathUtils.clamp(d * 0.5 + 9, 13, 21) * (0.85 + power * 0.3);
+  const t = d / pw;
+  kickBall(p, dir, pw, 4.905 * t * 1.15);
+  passTarget = best;
   p.facing.copy(dir).normalize();
 }
 
@@ -1839,7 +1897,7 @@ function bestPassTarget(p) {
   for (const m of players) {
     if (m.team !== p.team || m === p) continue;
     const d = m.pos.distanceTo(p.pos);
-    if (d < 2 || d > 34) continue;
+    if (d < 3.5 || d > 22) continue;
     const toMate = m.pos.clone().sub(p.pos).normalize();
     const toGoal = gc.clone().sub(p.pos).normalize();
     let score = toMate.dot(toGoal) * 6 - d * 0.09;
@@ -1852,6 +1910,13 @@ function bestPassTarget(p) {
         if (perp < 1.6) score -= 6;
       }
     }
+    let space = 20;
+    for (const o of players) {
+      if (o.team === p.team) continue;
+      const od = o.pos.distanceToSquared(m.pos);
+      if (od < space) space = od;
+    }
+    score += Math.min(space, 9) * 0.09;
     if (score > bestScore) { bestScore = score; best = m; }
   }
   return best;
@@ -1937,6 +2002,8 @@ function nearestFieldPlayer(team, x, z) {
 function setRestart(label, taker, x, z, hold = 1.2, bannerMs = 1100) {
   state.phase = 'restart';
   state.restartT = hold;
+  passTarget = null;
+  gkDive = null;
   ball.owner = null;
   ball.vel.set(0, 0, 0);
   ball.pos.set(
@@ -2024,6 +2091,13 @@ function aiUpdate(p, dt) {
     return;
   }
 
+  if (passTarget === p && !ball.owner) {
+    const t = ball.pos.clone().addScaledVector(ball.vel, 0.35);
+    t.y = 0;
+    moveToward(p, t, dt, 1.0);
+    return;
+  }
+
   let chaser = null, chaser2 = null;
   {
     let d1 = 1e9, d2 = 1e9;
@@ -2044,20 +2118,32 @@ function aiUpdate(p, dt) {
       const d = o.pos.distanceTo(p.pos);
       if (d < nod) { nod = d; nearestOpp = o; }
     }
-    if (distGoal < 16 && Math.abs(p.pos.x) < 12 && Math.random() < TUNE.shotRate * dt) {
+    const urg = THREE.MathUtils.clamp((sinceShot - 12) / 8, 0, 1);
+    if (distGoal < 16 + 6 * urg && Math.abs(p.pos.x) < 12 &&
+        (Math.random() < TUNE.shotRate * (1 + urg) * dt || (urg >= 1 && distGoal < 22))) {
       const target2 = new THREE.Vector3(THREE.MathUtils.clamp(p.pos.x * 0.3 + (Math.random() - 0.5) * 2.4, -2, 2), 0, gc.z);
-      const dir = target2.sub(p.pos); dir.y = 0;
-      kickBall(p, dir, 19 + Math.random() * 6, 2 + Math.random() * 2.5, (Math.random() - 0.5) * 6);
+      const dir = target2.clone().sub(p.pos); dir.y = 0;
+      const flat = dir.length() || 1;
+      const speed = THREE.MathUtils.clamp(21 + flat * 0.28 + Math.random() * 3, 22, 30);
+      const t = flat / speed;
+      const aimY = 0.35 + Math.random() * 0.9;
+      const vy = (aimY - ball.pos.y) / t + 4.905 * t * 0.8;
+      kickBall(p, dir, speed, vy, (Math.random() - 0.5) * 9);
       state.stats.shots[p.team]++;
+      sinceShot = 0;
+      scheduleGkDive(p, target2, vy, t);
       return;
     }
-    if (nod < 2.8 && Math.random() < TUNE.passRate * dt) {
+    if (nod < 2.8 && Math.random() < TUNE.passRate * (1 + urg) * dt) {
       const mate = bestPassTarget(p);
       if (mate) {
-        const tgt = mate.pos.clone().add(mate.vel.clone().multiplyScalar(0.3));
+        const tgt = mate.pos.clone().addScaledVector(mate.vel, 0.45);
         const dir = tgt.sub(p.pos); dir.y = 0;
         const d = dir.length();
-        kickBall(p, dir, Math.min(16, 7 + d * 0.85), Math.min(2.5, d * 0.09));
+        const pw = THREE.MathUtils.clamp(d * 0.62 + 7, 11, 18);
+        const t = d / pw;
+        kickBall(p, dir, pw, d > 11 ? 4.905 * t * 0.45 : 0.2);
+        passTarget = mate;
         return;
       }
     }
@@ -2070,8 +2156,9 @@ function aiUpdate(p, dt) {
   } else if (p === chaser && (!myTeamHasBall || ball.pos.distanceTo(p.home) < 24)) {
     target = ball.pos.clone();
     if (ball.owner) target.add(ball.owner.vel.clone().multiplyScalar(0.25));
+    if (oppHasBall) target.z += (p.team === 0 ? -0.6 : 0.6);
   } else if ((!ball.owner || oppHasBall) && p === chaser2 &&
-    (p.team === 0 ? ball.pos.z < 5 : ball.pos.z > -5)) {
+    (p.team === 0 ? ball.pos.z < 5 : ball.pos.z > -5) && p.pos.distanceTo(ball.pos) < 3.0) {
     if (ball.owner) {
       const ownGoal = goalCenter(1 - p.team);
       target = ball.pos.clone().lerp(ownGoal, 0.3);
@@ -2115,9 +2202,32 @@ function aiUpdate(p, dt) {
   moveToward(p, target, dt, oppHasBall && (p === chaser || p === chaser2) ? TUNE.chase : 0.92);
 }
 
+function scheduleGkDive(shooter, aim, vy, t) {
+  const gk = players.find(q => q.team !== shooter.team && q.isGK);
+  if (!gk) return;
+  const flat = gk.pos.distanceTo(aim);
+  const saveP = THREE.MathUtils.clamp(0.52 + (flat - 8) * 0.022 -
+    (Math.abs(aim.x) / 2.4) * 0.32 - (vy > 2.6 ? 0.12 : 0), 0.15, 0.85);
+  gkDive = { gk, t: Math.max(0, t - 0.42), willSave: Math.random() < saveP, aimX: aim.x };
+}
+
 function aiGK(p, dt) {
+  if (gkDive && gkDive.gk === p) {
+    gkDive.t -= dt;
+    if (gkDive.t <= 0) {
+      p.diveX = gkDive.willSave ? THREE.MathUtils.clamp(gkDive.aimX, -2.4, 2.4) : -Math.sign(gkDive.aimX || 1) * 1.6;
+      p.diveT = 0.9;
+      gkDive = null;
+    }
+  }
   const lineZ = p.team === 0 ? -FIELD.hl + 1.2 : FIELD.hl - 1.2;
   const target = new THREE.Vector3(THREE.MathUtils.clamp(ball.pos.x * 0.35, -2.0, 2.0), 0, lineZ);
+  if (p.diveT > 0) {
+    p.diveT -= dt;
+    target.x = p.diveX;
+    moveToward(p, target, dt, 1.35);
+    return;
+  }
   const ballNear = ball.pos.distanceTo(new THREE.Vector3(0, 0, lineZ));
   if ((!ball.owner || ball.owner.team !== p.team) && ballNear < 11 && Math.abs(ball.pos.z - lineZ) < 12) {
     target.copy(ball.pos);
@@ -2126,18 +2236,33 @@ function aiGK(p, dt) {
 
   if (ball.owner === p) {
     p.gkHold = (p.gkHold || 0) + dt;
-    if (p.gkHold > 0.9) {
+    if (p.gkHold > 1.1) {
       p.gkHold = 0;
       if (Math.random() < 0.35) {
-        let far = null, fz = -1e9;
+        let best = null, bs = -1e9, btgt = null;
+        const adir = p.team === 0 ? 1 : -1;
         for (const m of players) {
           if (m.team !== p.team || m === p || m.isGK || m.sinBin > 0) continue;
-          const z = p.team === 0 ? m.pos.z : -m.pos.z;
-          if (z > fz) { fz = z; far = m; }
+          const tgt = m.pos.clone().addScaledVector(m.vel, 0.6);
+          tgt.z += adir * 3.3;
+          const d = p.pos.distanceTo(tgt);
+          if (d < 8 || d > 30.5) continue;
+          let s = (tgt.z - p.pos.z) * adir * 0.05;
+          let space = 20;
+          for (const o of players) {
+            if (o.team === p.team) continue;
+            space = Math.min(space, o.pos.distanceToSquared(tgt));
+          }
+          s += Math.min(space, 10) * 0.08;
+          if (s > bs) { bs = s; best = m; btgt = tgt; }
         }
-        if (far) {
-          const dir = far.pos.clone().addScaledVector(far.vel, 0.6).sub(p.pos); dir.y = 0;
-          kickBall(p, dir, 23, 6);
+        if (best) {
+          const dir = btgt.clone().sub(p.pos); dir.y = 0;
+          const d = dir.length();
+          const pw = THREE.MathUtils.clamp(d * 0.5 + 8, 14, 22);
+          const t = d / pw;
+          kickBall(p, dir, pw, 4.905 * t * 0.75);
+          passTarget = best;
           return;
         }
       }
@@ -2145,7 +2270,10 @@ function aiGK(p, dt) {
       if (mate) {
         const dir = mate.pos.clone().sub(p.pos); dir.y = 0;
         const d = dir.length();
-        kickBall(p, dir, Math.min(24, 10 + d * 0.8), 3.5);
+        const pw = THREE.MathUtils.clamp(d * 0.62 + 7, 11, 18);
+        const t = d / pw;
+        kickBall(p, dir, pw, d > 11 ? 4.905 * t * 0.45 : 0.2);
+        passTarget = mate;
       }
     }
   } else p.gkHold = 0;
@@ -2359,19 +2487,22 @@ function updateBall(dt) {
   if (state.phase === 'menu' || state.phase === 'end') return;
 
   if (!ball.owner) {
+    const bsp = ball.vel.length();
     for (const p of players) {
       if (p.kickCd > 0 || p.sinBin > 0) continue;
-      if (ball.pos.y > 1.4) continue;
+      if (ball.pos.y > 1.25) continue;
+      if (bsp > 12 && p !== passTarget && !p.isGK) continue;
       const d = p.pos.distanceTo(ball.pos);
-      const captureDist = p.isGK ? 1.0 : 1.0;
-      if (d < captureDist && ball.vel.length() < 27) {
-        if (p.isGK && ball.vel.length() > 26) {
+      const captureDist = 1.05;
+      if (d < captureDist && bsp < 27) {
+        if (p.isGK && bsp > 26) {
           ball.vel.multiplyScalar(-0.25);
           ball.vel.y = 3;
           p.kickCd = 0.3;
         } else {
           const prevTeam = lastTouchTeam;
           ball.owner = p;
+          passTarget = null;
           lastTouchTeam = p.team;
           if (p.isGK && prevTeam !== p.team && comSaveCd <= 0) {
             comSaveCd = 8;
@@ -2387,8 +2518,9 @@ function updateBall(dt) {
 
   if (ball.owner) {
     const p = ball.owner;
-    const ahead = p.pos.clone().addScaledVector(p.facing, 0.55);
-    ball.pos.lerp(new THREE.Vector3(ahead.x, BALL_R, ahead.z), Math.min(1, 14 * dt));
+    p.touchPhase = (p.touchPhase || 0) + (Math.hypot(p.vel.x, p.vel.z) * 2.0 + 2.0) * dt;
+    const lead = 0.27 + 0.09 * Math.max(0, Math.sin(p.touchPhase));
+    ball.pos.set(p.pos.x + p.facing.x * lead, BALL_R, p.pos.z + p.facing.z * lead);
     ball.vel.copy(p.vel);
 
     tryTackles(dt);
@@ -2433,6 +2565,9 @@ function checkGoal() {
     state.phase = 'celebrate';
     state.celebrate = 2.6;
     state.kickTeam = 1 - scorer;
+    ball.vel.multiplyScalar(0.22);
+    passTarget = null;
+    gkDive = null;
     for (const p of players) if (p.team === scorer) p.celebrate = 2.6;
     sfxGoal(); sfxWhistle(false);
     scoreSnap.s0 = state.score[0]; scoreSnap.s1 = state.score[1];
@@ -2485,6 +2620,8 @@ function updateMatch(dt) {
 
   state.kickFreeze = Math.max(0, state.kickFreeze - dt);
   state.clock += dt;
+  sinceShot += dt;
+  slideCd = Math.max(0, slideCd - dt);
 
   if (state.half === 1 && state.clock >= HALF_SECONDS) {
     state.half = 2; state.clock = 0; state.kickTeam = 1;
