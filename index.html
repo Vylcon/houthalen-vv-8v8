@@ -1,0 +1,393 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#04060c">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Houthalen VV">
+<title>Houthalen VV — U12 8 tegen 8</title>
+<style>
+  * { margin:0; padding:0; box-sizing:border-box; }
+  html,body { width:100%; height:100%; overflow:hidden; background:#0a1a0f; font-family:'Segoe UI',system-ui,sans-serif;
+    overscroll-behavior:none; -webkit-tap-highlight-color:transparent; }
+
+  #rotate {
+    position:fixed; inset:0; z-index:60; display:none;
+    background:#04060c; color:#e8edf5; text-align:center;
+    align-items:center; justify-content:center; flex-direction:column; gap:18px;
+    padding:max(32px, env(safe-area-inset-top)) 32px max(32px, env(safe-area-inset-bottom));
+  }
+  #rotate svg { width:74px; height:74px; opacity:.85; }
+  #rotate p { font-size:16px; letter-spacing:.01em; line-height:1.5; opacity:.85; }
+  #rotate b { display:block; font-size:19px; margin-bottom:4px; opacity:1; }
+  @media (orientation: portrait) and (pointer: coarse) { #rotate { display:flex; } }
+
+  #err {
+    position:fixed; left:0; right:0; bottom:0; z-index:99; display:none;
+    background:rgba(160,10,10,.92); color:#fff;
+    font:12px/1.5 ui-monospace,monospace; padding:8px 12px;
+    white-space:pre-wrap; max-height:40%; overflow:auto;
+  }
+  #game { position:fixed; inset:0; touch-action:none; }
+  .hud { position:fixed; z-index:10; pointer-events:none; user-select:none; }
+
+  #scoreboard {
+    top:14px; left:50%; transform:translateX(-50%);
+    display:flex; align-items:center; gap:12px;
+    background:rgba(8,12,18,.72); border:1px solid rgba(255,255,255,.1);
+    backdrop-filter:blur(6px); -webkit-backdrop-filter:blur(6px);
+    border-radius:10px; padding:8px 18px; color:#fff;
+    box-shadow:0 4px 24px rgba(0,0,0,.5);
+  }
+  #scoreboard .team { font-weight:700; font-size:15px; letter-spacing:.5px; display:flex; align-items:center; gap:7px; }
+  #scoreboard .team::before { content:''; width:12px; height:14px; display:inline-block;
+    clip-path:polygon(0 0,100% 0,100% 60%,50% 100%,0 60%); }
+  #scoreboard .hou { color:#5ad46a; }
+  #scoreboard .hou::before { background:linear-gradient(150deg,#2e9e4f 45%,#ffd35a 45%,#ffd35a 58%,#1e8a3c 58%); }
+  #scoreboard .blw { color:#5a9bff; }
+  #scoreboard .blw::before { background:linear-gradient(150deg,#3a6ee0 45%,#ffffff 45%,#ffffff 58%,#2a5fd0 58%); }
+  #scoreboard .added { display:none; padding:3px 6px 4px; border-radius:5px; line-height:1;
+    background:linear-gradient(180deg,#f8ce5f,#dfa227); color:#241a05;
+    font-size:10px; font-weight:900; letter-spacing:.03em;
+    box-shadow:0 1px 3px rgba(0,0,0,.45), inset 0 1px 0 rgba(255,255,255,.45); }
+  #scoreboard .score.pop { display:inline-block; animation:scorepop .6s ease; }
+  @keyframes scorepop { 40% { transform:scale(1.5); color:#ffd35a; } }
+  #possbar { position:absolute; left:14px; right:14px; bottom:0; height:3px; display:flex;
+    background:rgba(255,255,255,.1); border-radius:0 0 8px 8px; overflow:hidden; }
+  #possbar i { display:block; height:100%; }
+  #possfill { background:linear-gradient(180deg,#3fc95e,#1e8a3c); width:50%; }
+  #possfill2 { background:linear-gradient(180deg,#5a86e8,#2a5fd0); flex:1; }
+  #scoreboard .score { font-size:24px; font-weight:800; font-variant-numeric:tabular-nums; }
+  #scoreboard .clock { font-size:15px; color:#9fe6a8; font-variant-numeric:tabular-nums; min-width:52px; text-align:center; }
+  #scoreboard .half { font-size:11px; color:#bbb; text-align:center; }
+  #scoreboard .micro { font-size:9px; color:#7d8894; letter-spacing:1.5px; text-transform:uppercase;
+    border-left:1px solid rgba(255,255,255,.15); padding-left:12px; }
+
+  #banner {
+    bottom:3%; left:50%; transform:translate(-50%,10px) scale(.7);
+    font-size:min(2.6vw,20px); font-weight:800; color:#eef3fa; opacity:0;
+    background:rgba(8,12,18,.82); padding:7px 18px; border-radius:7px;
+    border-left:5px solid #1e8a3c; text-shadow:0 2px 6px rgba(0,0,0,.6);
+    letter-spacing:1.5px; transition:transform .25s, opacity .25s; text-align:center; white-space:nowrap;
+    box-shadow:0 4px 16px rgba(0,0,0,.45);
+  }
+  #banner.show { opacity:1; transform:translate(-50%,0) scale(1); }
+  #banner.goal {
+    font-size:min(2.8vw,22px); letter-spacing:.5px;
+    padding:10px 28px 10px 18px; border-radius:7px; white-space:nowrap;
+    border-left:8px solid #1e8a3c;
+    background:linear-gradient(90deg, rgba(30,138,60,.92) 0%, rgba(30,138,60,.45) 45%, rgba(8,12,18,.88) 100%);
+    text-shadow:0 2px 8px rgba(0,0,0,.6);
+    animation:lt-sweep .45s cubic-bezier(.2,.8,.3,1);
+  }
+  #banner.goal.away {
+    border-left-color:#2a5fd0;
+    background:linear-gradient(90deg, rgba(42,95,208,.92) 0%, rgba(42,95,208,.45) 45%, rgba(8,12,18,.88) 100%);
+  }
+  @keyframes lt-sweep {
+    from { transform:translate(-46%,10px) scaleX(.55); opacity:0; }
+    to   { transform:translate(-50%,0) scaleX(1); opacity:1; }
+  }
+
+  #matchcard {
+    inset:0; display:none; align-items:center; justify-content:center; z-index:12;
+  }
+  #matchcard.show { display:flex; }
+  #mc-inner {
+    width:min(560px, 86vw); border-radius:16px; padding:22px 30px 20px; text-align:center;
+    background:radial-gradient(130% 150% at 50% 0%, rgba(32,40,58,.85) 0%, rgba(9,12,19,.92) 72%);
+    border:1px solid rgba(255,255,255,.14);
+    box-shadow:0 18px 60px rgba(0,0,0,.55), inset 0 1px 0 rgba(255,255,255,.08);
+    backdrop-filter:blur(14px) saturate(1.2); -webkit-backdrop-filter:blur(14px) saturate(1.2);
+  }
+  #mc-comp { font-size:10.5px; font-weight:700; letter-spacing:.24em; color:rgba(226,232,244,.62); }
+  #mc-row { display:flex; align-items:center; justify-content:center; gap:26px; margin-top:18px; }
+  .mc-team { display:flex; flex-direction:column; align-items:center; gap:10px; width:170px; }
+  .mc-crest { width:56px; height:65px; clip-path:polygon(0 0,100% 0,100% 62%,50% 100%,0 62%);
+    display:flex; align-items:center; justify-content:center;
+    font-size:19px; font-weight:900; color:#fff; text-shadow:0 1px 3px rgba(0,0,0,.5);
+    filter:drop-shadow(0 3px 5px rgba(0,0,0,.55)); }
+  .mc-crest.hou { background:linear-gradient(118deg,#2e9e4f 0%,#1e8a3c 49%,#145c28 100%); }
+  .mc-crest.blw { background:linear-gradient(118deg,#3a6ee0 0%,#2a5fd0 49%,#1c439c 100%); }
+  .mc-name { font-size:16px; font-weight:800; letter-spacing:.07em; }
+  .mc-bar { width:30px; height:3px; border-radius:1.5px; }
+  .mc-team:first-child .mc-bar { background:linear-gradient(90deg,#2e9e4f,#ffd35a); }
+  .mc-team:last-child .mc-bar { background:linear-gradient(90deg,#5a86e8,#ffffff); }
+  .mc-vs { display:flex; flex-direction:column; align-items:center; gap:6px; }
+  .mc-vs b { font-size:22px; font-weight:300; letter-spacing:.18em; color:rgba(238,242,248,.5); }
+  .mc-vs span { font-size:8.5px; font-weight:700; letter-spacing:.26em; color:rgba(226,232,244,.45); }
+  @media (max-width: 720px) {
+    #mc-row { gap:14px; }
+    .mc-team { width:110px; }
+    .mc-crest { width:44px; height:51px; font-size:15px; }
+    .mc-name { font-size:12px; }
+  }
+
+  #controls {
+    bottom:14px; left:50%; transform:translateX(-50%);
+    color:#eaf5ea; font-size:13px; background:rgba(6,20,10,.7);
+    padding:8px 16px; border-radius:8px; border:1px solid rgba(255,255,255,.12);
+    display:flex; gap:18px; flex-wrap:wrap; justify-content:center;
+  }
+  #controls b { color:#ffd35a; }
+
+  #charge {
+    bottom:64px; left:50%; transform:translateX(-50%);
+    width:180px; height:10px; background:rgba(0,0,0,.55); border-radius:5px;
+    border:1px solid rgba(255,255,255,.3); display:none; overflow:hidden;
+  }
+  #chargefill { height:100%; width:0%; background:linear-gradient(90deg,#7dff6e,#ffd35a,#ff5a5a); }
+
+  #overlay {
+    position:fixed; inset:0; z-index:20; display:flex; flex-direction:column;
+    align-items:center; gap:22px; overflow-y:auto; -webkit-overflow-scrolling:touch; touch-action:pan-y;
+    padding:max(20px, env(safe-area-inset-top)) 16px max(20px, env(safe-area-inset-bottom));
+    background:radial-gradient(ellipse at center, rgba(10,40,18,.92), rgba(3,12,6,.97));
+    color:#fff; text-align:center;
+  }
+  #overlay > h1 { margin-top:auto; }
+  #overlay > #startbtn { margin-bottom:auto; }
+  #overlay.hidden { display:none; }
+  #overlay h1 { font-size:min(7vw,58px); font-weight:900; letter-spacing:1px; }
+  #overlay h1 .red { color:#ff5a5a; } #overlay h1 .yel { color:#ffd35a; } #overlay h1 .grn { color:#5ad46a; }
+  #overlay p { color:#cfe6cf; font-size:16px; max-width:560px; line-height:1.6; }
+  #overlay .keys { display:flex; gap:10px; flex-wrap:wrap; justify-content:center; max-width:640px; }
+  #overlay .key { background:rgba(255,255,255,.1); border:1px solid rgba(255,255,255,.25); border-radius:8px; padding:8px 14px; font-size:14px; }
+  #overlay .key b { color:#ffd35a; }
+  #touchnote { display:none; color:#9fe6a8; font-size:14px; }
+  body.touch #touchnote { display:block; }
+  #captline { color:#9fe6a8; font-size:14px; font-weight:600; letter-spacing:.02em; margin-top:-6px; }
+  #captline b { color:#7dff6e; font-weight:800; }
+  #startbtn {
+    pointer-events:auto; cursor:pointer; border:none; border-radius:12px;
+    background:linear-gradient(180deg,#2fae4a,#1d7c33); color:#fff;
+    font-size:22px; font-weight:800; padding:14px 46px; letter-spacing:1px;
+    box-shadow:0 6px 24px rgba(46,204,86,.35); transition:transform .15s;
+  }
+  #startbtn:hover { transform:scale(1.05); }
+  #finalscore { font-size:40px; font-weight:800; display:none; }
+
+  #touchui { position:fixed; inset:0; z-index:15; display:none; pointer-events:none; }
+  body.touch #touchui { display:block; }
+  body.touch #controls { display:none; }
+  #minimap {
+    position: absolute; top: 60px; right: 10px;
+    width: 190px; height: 108px;
+    border-radius: 8px; opacity: 0.88; z-index: 5;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.4);
+  }
+  #stam {
+    position: absolute; bottom: 54px; left: 50%; transform: translateX(-50%);
+    width: 150px; height: 7px; border-radius: 4px;
+    background: rgba(0,0,0,0.45); overflow: hidden; z-index: 5;
+  }
+  #stamfill { height: 100%; width: 100%; background: linear-gradient(90deg,#5ad46a,#ffd35a); }
+  #vignette { position:fixed; inset:0; z-index:4; pointer-events:none;
+    background: radial-gradient(ellipse at center, transparent 52%, rgba(0,0,12,0.45) 100%); }
+  #sysbtns { position: absolute; top: 10px; right: 10px; display: flex; gap: 8px; z-index: 6; }
+  #sysbtns div {
+    width: 40px; height: 34px; border-radius: 8px;
+    background: rgba(0,0,0,0.45); color: #fff;
+    display: flex; align-items: center; justify-content: center;
+    font-size: 17px; user-select: none; -webkit-user-select: none;
+  }
+  @media (max-aspect-ratio: 1/1) {
+    #minimap { width: 128px; height: 96px; top: 52px; }
+  }
+  #joy {
+    position:absolute; bottom:30px; left:26px; width:120px; height:120px;
+    border-radius:50%; background:rgba(255,255,255,.08);
+    border:2px solid rgba(255,255,255,.35); pointer-events:auto; touch-action:none;
+  }
+  #joystick {
+    position:absolute; left:35px; top:35px; width:50px; height:50px; border-radius:50%;
+    background:rgba(255,255,255,.45); border:2px solid rgba(255,255,255,.7);
+  }
+  .tbtn {
+    position:absolute; pointer-events:auto; touch-action:none; border-radius:50%;
+    display:flex; align-items:center; justify-content:center; font-weight:800; color:#fff;
+    border:2px solid rgba(255,255,255,.5); user-select:none; -webkit-user-select:none;
+    opacity:.85;
+  }
+  #btnShoot { right:24px; bottom:26px; width:88px; height:88px; font-size:16px;
+    background:radial-gradient(circle at 30% 30%, rgba(255,120,90,.9), rgba(200,40,30,.8)); }
+  #btnPass { right:126px; bottom:60px; width:70px; height:70px; font-size:14px;
+    background:radial-gradient(circle at 30% 30%, rgba(120,200,255,.85), rgba(40,110,200,.8)); }
+  #btnSprint { right:52px; bottom:132px; width:60px; height:60px; font-size:12px;
+    background:radial-gradient(circle at 30% 30%, rgba(180,255,150,.85), rgba(60,160,60,.8)); }
+  #btnThrough { right:212px; bottom:30px; width:54px; height:54px; font-size:10px;
+    background:radial-gradient(circle at 30% 30%, rgba(255,230,140,.85), rgba(200,150,40,.8)); }
+  #btnLob { right:212px; bottom:94px; width:54px; height:54px; font-size:10px;
+    background:radial-gradient(circle at 30% 30%, rgba(210,170,255,.85), rgba(120,70,200,.8)); }
+
+  #sub {
+    position:fixed; left:50%; bottom:9.5%; transform:translate(-50%,8px);
+    max-width:min(620px,84vw); padding:8px 16px; border-radius:9px;
+    background:rgba(9,12,18,.78); border:1px solid rgba(255,255,255,.12);
+    color:#eef3fb; font:600 14px/1.35 -apple-system,BlinkMacSystemFont,"SF Pro Text",system-ui,sans-serif;
+    text-align:center; pointer-events:none; z-index:30; opacity:0;
+    transition:opacity .22s ease, transform .22s ease;
+    box-shadow:0 6px 26px rgba(0,0,0,.42); white-space:normal;
+  }
+  #sub.on { opacity:1; transform:translate(-50%,0); }
+  #sub b { color:#7dff6e; font-weight:800; }
+
+  #recpill {
+    position:fixed; top:84px; right:14px; display:none; align-items:center; gap:6px;
+    padding:4px 10px; border-radius:5px; background:rgba(8,12,18,.8); color:#fff;
+    font:800 11px/1 -apple-system,BlinkMacSystemFont,system-ui,sans-serif;
+    letter-spacing:2px; z-index:25; border:1px solid rgba(255,255,255,.2);
+  }
+  #recpill .dot { width:7px; height:7px; border-radius:50%; background:#ff4d3d; animation:recblink 1s steps(2) infinite; }
+  @keyframes recblink { 50% { opacity:.15; } }
+  #recpill.show { display:flex; }
+  /* kleine liggende schermen (iPhone): compacte knoppen die het beeld niet blokkeren */
+  @media (max-height: 560px) and (orientation: landscape) {
+    #joy { width:96px; height:96px; bottom:16px; left:16px; }
+    #joystick { left:28px; top:28px; width:40px; height:40px; }
+    #btnShoot { right:14px; bottom:16px; width:64px; height:64px; font-size:12px; }
+    #btnPass { right:86px; bottom:28px; width:54px; height:54px; font-size:11px; }
+    #btnSprint { right:30px; bottom:88px; width:46px; height:46px; font-size:10px; }
+    #btnThrough { right:144px; bottom:12px; width:44px; height:44px; font-size:9px; }
+    #btnLob { right:150px; bottom:64px; width:44px; height:44px; font-size:9px; }
+    #sub { bottom:13%; max-width:min(520px,56vw); font-size:12px; padding:6px 12px; }
+    #recpill { top:64px; }
+    #minimap { width:118px; height:88px; top:48px; right:10px; }
+  }
+  @media (max-width: 720px) {
+    #scoreboard { gap:8px; padding:6px 10px; }
+    #scoreboard .team { font-size:11px; }
+    #scoreboard .micro { display:none; }
+    #banner.goal { white-space:normal; max-width:86vw; text-align:left; }
+    #scoreboard .score { font-size:18px; }
+    #scoreboard .clock { font-size:12px; min-width:42px; }
+    #overlay p { font-size:13px; padding:0 16px; }
+    #overlay .keys { display:none; }
+    #banner { font-size:4.2vw; }
+  }
+</style>
+</head>
+<body>
+<div id="game"></div>
+<div id="vignette"></div>
+
+<div id="rotate">
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
+    <rect x="3" y="7" width="18" height="10" rx="2"/><path d="M7 3.5A9 9 0 0 1 12 2"/><path d="M17 20.5A9 9 0 0 1 12 22"/>
+  </svg>
+  <p><b>Draai je toestel</b>Het Mijnstadion speelt in liggend formaat.</p>
+</div>
+<div id="err"></div>
+<script>
+  window.__PAGE_ERRORS = [];
+  function showErr(msg) {
+    window.__PAGE_ERRORS.push(String(msg));
+    var el = document.getElementById('err');
+    el.style.display = 'block';
+    el.textContent = window.__PAGE_ERRORS.join('\n');
+  }
+  window.addEventListener('error', function (e) { showErr(e.message + ' @ ' + (e.filename || '') + ':' + (e.lineno || '')); });
+  window.addEventListener('unhandledrejection', function (e) { showErr('unhandled: ' + (e.reason && e.reason.stack || e.reason)); });
+  document.addEventListener('gesturestart', function (e) { e.preventDefault(); });
+</script>
+
+<div id="scoreboard" class="hud">
+  <span class="team hou">HOUTHALEN VV</span>
+  <span class="score" id="score">0 - 0</span>
+  <span class="team blw">BLAUW-WIT</span>
+  <span class="clock" id="clock">00:00</span>
+  <span class="added" id="added">+1</span>
+  <span class="half" id="halflbl">1<span>E HELFT</span></span>
+  <span class="micro">U12 · MIJNSTADION</span>
+  <div id="possbar"><i id="possfill"></i><i id="possfill2"></i></div>
+</div>
+
+<div id="matchcard" class="hud">
+  <div id="mc-inner">
+    <div id="mc-comp">U12 · 8 TEGEN 8 · MIJNSTADION</div>
+    <div id="mc-row">
+      <div class="mc-team">
+        <div class="mc-crest hou">HV</div>
+        <div class="mc-name">HOUTHALEN VV</div>
+        <div class="mc-bar"></div>
+      </div>
+      <div class="mc-vs"><b>VS</b><span>AFTRAP</span></div>
+      <div class="mc-team">
+        <div class="mc-crest blw">BW</div>
+        <div class="mc-name">BLAUW-WIT</div>
+        <div class="mc-bar"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div id="banner" class="hud"></div>
+
+<div id="touchui">
+  <div id="joy"><div id="joystick"></div></div>
+  <div id="btnShoot" class="tbtn">SCHOT</div>
+  <div id="btnPass" class="tbtn">PASS</div>
+  <div id="btnThrough" class="tbtn">INSPEL</div>
+  <div id="btnLob" class="tbtn">LOB</div>
+  <div id="btnSprint" class="tbtn">SPRINT</div>
+</div>
+
+<div id="sub"></div>
+<div id="recpill"><span class="dot"></span>REPLAY</div>
+
+<div id="charge" class="hud"><div id="chargefill"></div></div>
+
+<div id="sysbtns">
+  <div id="btnCam">📺</div>
+  <div id="btnMute">🔊</div>
+  <div id="btnPause">⏸</div>
+</div>
+<canvas id="minimap" width="220" height="126"></canvas>
+<div id="stam"><div id="stamfill"></div></div>
+
+<div id="controls" class="hud">
+  <span><b>WASD / pijltjes</b> lopen</span>
+  <span><b>Shift</b> sprint</span>
+  <span><b>Spatie</b> schieten (vasthouden = harder)</span>
+  <span><b>E</b> passen (vasthouden = harder)</span>
+  <span><b>C</b> inspeelbal</span>
+  <span><b>V</b> lob</span>
+  <span><b>Q</b> speler wisselen · <b>T</b> camera</span>
+  <span><b>Tackle</b>: tegenstander met bal aanlopen — bal wordt automatisch veroverd</span>
+  <span><b>Overtreding</b>: tackelen van achteren = vrije trap (in de box: penalty!)</span>
+  <span><b>P</b> pauze · <b>M</b> geluid</span>
+</div>
+
+<script>
+  if (matchMedia('(pointer: coarse)').matches || 'ontouchstart' in window) {
+    document.body.classList.add('touch');
+  }
+</script>
+
+<div id="overlay">
+  <h1><span class="grn">HOUTHALEN</span> <span class="red">V</span><span class="yel">V</span></h1>
+  <p>U12 · 8 tegen 8 in het Mijnstadion. Jij speelt met de groene ploeg van Houthalen.
+     De speler met de groene ring is degene die je bestuurt — je wisselt automatisch naar de speler het dichtst bij de bal.</p>
+  <p id="touchnote">Op je scherm: joystick linksonder om te lopen, SCHOT vasthouden om te schieten, PASS om te passen, INSPEL voor een inspeelbal, LOB voor een hoge bal en SPRINT om te sprinten. Loop naar een tegenstander met de bal om te tackelen — tackelen van achteren is een overtreding!</p>
+  <div id="captline"></div>
+  <div class="keys">
+    <span class="key"><b>WASD</b> lopen</span>
+    <span class="key"><b>Shift</b> sprint</span>
+    <span class="key"><b>Spatie</b> schieten</span>
+    <span class="key"><b>E</b> passen (vasthouden = harder)</span>
+    <span class="key"><b>C</b> inspeelbal</span>
+    <span class="key"><b>V</b> lob</span>
+    <span class="key"><b>Q</b> wisselen</span>
+  </div>
+  <div id="finalscore"></div>
+  <button id="startbtn">AFTRAP! ▶</button>
+</div>
+
+<script type="importmap">
+{ "imports": { "three": "https://unpkg.com/three@0.160.0/build/three.module.js", "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/" } }
+</script>
+<script type="module" src="./game.js"></script>
+</body>
+</html>
