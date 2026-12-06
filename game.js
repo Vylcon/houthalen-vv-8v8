@@ -479,8 +479,8 @@ function addStand(x, z, len, rotY) {
   }
   scene.add(grp);
 }
-addStand(-31, 0, 80, Math.PI / 2);
-addStand(31, 0, 80, -Math.PI / 2);
+addStand(-39, 0, 80, Math.PI / 2);
+addStand(39, 0, 80, -Math.PI / 2);
 addStand(0, -48.5, 66, 0);
 addStand(0, 48.5, 66, Math.PI);
 
@@ -488,11 +488,11 @@ addStand(0, 48.5, 66, Math.PI);
 for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
   const block = new THREE.Mesh(new THREE.BoxGeometry(11, 17, 11),
     new THREE.MeshStandardMaterial({ color: 0x2c3138, roughness: 0.92 }));
-  block.position.set(sx * 33, 8.5, sz * 40);
+  block.position.set(sx * 37.5, 8.5, sz * 42);
   scene.add(block);
   const cap = new THREE.Mesh(new THREE.BoxGeometry(11.8, 0.5, 11.8),
     new THREE.MeshStandardMaterial({ color: 0x3a4047, roughness: 0.85 }));
-  cap.position.set(sx * 33, 17.2, sz * 40);
+  cap.position.set(sx * 37.5, 17.2, sz * 42);
   scene.add(cap);
 }
 
@@ -538,7 +538,7 @@ const cornerScreens = ['MIJNSTADION', 'HOUTHALEN VV', 'U12 · 8v8', 'SAMEN GROEN
 let si = 0;
 for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
   const cs = cornerScreens[si++];
-  cs.mesh.position.set(sx * 33, 12.5, sz * 40);
+  cs.mesh.position.set(sx * 32.1, 12.5, sz * 36);
   cs.mesh.lookAt(0, 7, 0);
   scene.add(cs.mesh);
 }
@@ -593,8 +593,8 @@ let fanN = 0;
   const one = new THREE.Vector3(1, 1, 1);
   const q0 = new THREE.Quaternion();
   const standsDef = [
-    { x: -27, z: 0, dx: -1, dz: 0, ax: 0, az: 1, len: 76, away: false },
-    { x: 27, z: 0, dx: 1, dz: 0, ax: 0, az: 1, len: 76, away: false },
+    { x: -35, z: 0, dx: -1, dz: 0, ax: 0, az: 1, len: 76, away: false },
+    { x: 35, z: 0, dx: 1, dz: 0, ax: 0, az: 1, len: 76, away: false },
     { x: 0, z: -40, dx: 0, dz: -1, ax: 1, az: 0, len: 62, away: false },
     { x: 0, z: 40, dx: 0, dz: 1, ax: 1, az: 0, len: 62, away: true },
   ];
@@ -732,10 +732,10 @@ function addFloodlight(x, z, gain, withShadow) {
   }
   scene.add(sp, sp.target);
 }
-addFloodlight(-27, -41, 1.05, true);
-addFloodlight(27, -41, 0.85, false);
-addFloodlight(27, 41, 1.05, true);
-addFloodlight(-27, 41, 1.05, true);
+addFloodlight(-40, -41, 1.05, true);
+addFloodlight(40, -41, 0.85, false);
+addFloodlight(40, 41, 1.05, true);
+addFloodlight(-40, 41, 1.05, true);
 
 /* ================= SPELERS ================= */
 const skinTones = [0xf1c8a0, 0xd9a06b, 0xa5673f, 0x8a4b2a];
@@ -976,8 +976,8 @@ function addBanner(tex, x, z, rotY) {
 const bGroen = makeBannerTex('HOUTHALEN VV', '#1e8a3c', '#ffffff');
 const bGroen2 = makeBannerTex('SAMEN GROEN', '#14632b', '#eaffea');
 const bBlauw = makeBannerTex('BLAUW-WIT', '#2a5fd0', '#ffffff');
-addBanner(bGroen, -27.8, -10, Math.PI / 2);
-addBanner(bGroen2, -27.8, 10, Math.PI / 2);
+addBanner(bGroen, -35.8, -10, Math.PI / 2);
+addBanner(bGroen2, -35.8, 10, Math.PI / 2);
 addBanner(bGroen, -8, -45.35, 0);
 addBanner(bGroen2, 8, -45.35, 0);
 addBanner(bBlauw, 0, 45.35, Math.PI);
@@ -2663,7 +2663,7 @@ function updateBanner(dt) {
 
 /* ================= CAMERA ================= */
 /* ---------- tv-regie-rig: lens en tilt opgelost uit beeldcompositie ---------- */
-const TV_Y = 8.4, TV_X = -24.6;
+const TV_Y = 8.4, TV_X = -34.5;
 const TV_SPAN = 33, TV_SPAN_WIDE = 36, TV_SPAN_GOAL = 3;
 const TV_DOLLY = 0.86, TV_DOLLY_MAX = 24, TV_PAN_MAX = 5;
 const TV_ANCHOR = -1.0, TV_CROP_DEF = -18.2, TV_CROP_BALL = 1.0, TV_CROP_MAN = 0.9;
@@ -2675,11 +2675,17 @@ const camState = {
   ballSm: new THREE.Vector3(0, 0.11, 0), velSm: new THREE.Vector3(),
   snap: true, seq: null, time: 0,
 };
+camera.position.copy(camState.pos);
+camera.lookAt(camState.tgt);
 const STAND_VOL = [
-  { x0: -35.4, x1: -25.4, z0: -40, z1: 40 },
-  { x0: 25.4, x1: 35.4, z0: -40, z1: 40 },
-  { x0: -33, x1: 33, z0: -52.9, z1: -42.9 },
-  { x0: -33, x1: 33, z0: 42.9, z1: 52.9 },
+  { x0: -42, x1: -35, z0: -40, z1: 40, y0: -1, y1: 17.7 },
+  { x0: 35, x1: 42, z0: -40, z1: 40, y0: -1, y1: 17.7 },
+  { x0: -43.4, x1: -33.4, z0: -40, z1: 40, y0: 14.2, y1: 15.2 },
+  { x0: 33.4, x1: 43.4, z0: -40, z1: 40, y0: 14.2, y1: 15.2 },
+  { x0: -33, x1: 33, z0: -52.9, z1: -42.9, y0: -1, y1: 17.7 },
+  { x0: -33, x1: 33, z0: 42.9, z1: 52.9, y0: -1, y1: 17.7 },
+  { x0: -33, x1: 33, z0: -52.9, z1: -42.9, y0: 14.2, y1: 15.2 },
+  { x0: -33, x1: 33, z0: 42.9, z1: 52.9, y0: 14.2, y1: 15.2 },
 ];
 const camDes = { p: new THREE.Vector3(), t: new THREE.Vector3(), fov: 40 };
 let replayA = Math.PI * 1.25;
@@ -2778,7 +2784,7 @@ function desireStadion(out) {
   out.p.set(px, py, pz);
   out.fov = 50;
   const tilt = -0.24 + 0.012 * Math.sin(t * 0.043);
-  aimAt(out.t, px, py, pz, FIELD.hw + 6, FIELD.hl * 0.45, tilt, 120);
+  aimAt(out.t, px, py, pz, FIELD.hw + 6, FIELD.hl * 0.45, tilt, 55);
 }
 function desirePoort(out) {
   out.p.set(0, GOAL_Y, FIELD.hl + GOAL_BACK);
@@ -2818,7 +2824,7 @@ function updateCamera(dt) {
   else if (camMode === 3) desirePoort(camDes);
   else desireReplay(camDes);
   for (const v of STAND_VOL) {
-    if (camDes.p.x > v.x0 && camDes.p.x < v.x1 && camDes.p.z > v.z0 && camDes.p.z < v.z1 && camDes.p.y > -1 && camDes.p.y < 17.7) {
+    if (camDes.p.x > v.x0 && camDes.p.x < v.x1 && camDes.p.z > v.z0 && camDes.p.z < v.z1 && camDes.p.y > v.y0 && camDes.p.y < v.y1) {
       camDes.p.y = 18.4;
       break;
     }
@@ -3004,5 +3010,6 @@ if (typeof window !== 'undefined') {
     set lastTouch(v) { lastTouchTeam = v; },
     tackleStep: tryTackles,
     get cam() { return [camera.position.x, camera.position.y, camera.position.z, camMode]; },
+    get camTgt() { return [camState.tgt.x, camState.tgt.y, camState.tgt.z, camState.fov]; },
   };
 }
