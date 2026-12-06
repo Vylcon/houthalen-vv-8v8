@@ -160,11 +160,13 @@
   body.touch #touchnote { display:block; }
   #captline { color:#9fe6a8; font-size:14px; font-weight:600; letter-spacing:.02em; margin-top:-6px; }
   #captline b { color:#7dff6e; font-weight:800; }
+  #gkpick { display:flex; gap:6px; justify-content:center; align-items:center; margin-top:8px; }
+  #gkpick .gklabel { font:700 11px/1 system-ui,sans-serif; color:#9fe6a8; letter-spacing:.1em; padding:8px 4px 8px 0; }
   #cappick { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; max-width:600px; margin-top:8px; }
-  #cappick .chip { font:700 11px/1 system-ui,sans-serif; letter-spacing:.06em; padding:8px 11px; border-radius:14px;
+  #cappick .chip, #gkpick .chip { font:700 11px/1 system-ui,sans-serif; letter-spacing:.06em; padding:8px 11px; border-radius:14px;
     border:1.5px solid rgba(255,255,255,.25); background:rgba(18,42,24,.65); color:#cfe6cf; cursor:pointer;
     user-select:none; -webkit-user-select:none; touch-action:manipulation; }
-  #cappick .chip.sel { border-color:#7dff6e; color:#7dff6e; background:rgba(30,84,44,.75); }
+  #cappick .chip.sel, #gkpick .chip.sel { border-color:#7dff6e; color:#7dff6e; background:rgba(30,84,44,.75); }
   #startbtn {
     pointer-events:auto; cursor:pointer; border:none; border-radius:12px;
     background:linear-gradient(180deg,#2fae4a,#1d7c33); color:#fff;
@@ -260,6 +262,14 @@
     #sub { bottom:13%; max-width:min(520px,56vw); font-size:12px; padding:6px 12px; }
     #recpill { top:64px; }
     #minimap { width:118px; height:88px; top:48px; right:10px; }
+    #scoreboard { top:8px; gap:7px; padding:4px 10px; border-radius:8px; }
+    #scoreboard .team { font-size:11px; gap:5px; }
+    #scoreboard .team::before { width:9px; height:11px; }
+    #scoreboard .score { font-size:16px; }
+    #scoreboard .clock { font-size:11px; min-width:40px; }
+    #scoreboard .half { font-size:9px; }
+    #scoreboard .micro { display:none; }
+    #possbar { left:10px; right:10px; height:2px; }
   }
   @media (max-width: 720px) {
     #scoreboard { gap:8px; padding:6px 10px; }
@@ -377,6 +387,7 @@
      De speler met de groene ring is degene die je bestuurt — je wisselt automatisch naar de speler het dichtst bij de bal.</p>
   <p id="touchnote">Op je scherm: joystick linksonder om te lopen, SCHOT vasthouden om te schieten, PASS om te passen, INSPEL voor een inspeelbal, LOB voor een hoge bal en SPRINT om te sprinten. Loop naar een tegenstander met de bal om te tackelen — tackelen van achteren is een overtreding!</p>
   <div id="captline"></div>
+  <div id="gkpick"></div>
   <div id="cappick"></div>
   <div class="keys">
     <span class="key"><b>WASD</b> lopen</span>
@@ -428,6 +439,7 @@ const _shuf = SQUAD.filter(n => n !== KEEPER);
 for (let i = _shuf.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [_shuf[i], _shuf[j]] = [_shuf[j], _shuf[i]]; }
 const HOMELINEUP = [KEEPER, ..._shuf.slice(0, 7)];
 let CAPTAIN = _shuf[0];
+let GK_NAME = KEEPER;
 const PLAYERNAMES = [HOMELINEUP, AWAYNAMES];
 
 /* ================= BASIS ================= */
@@ -1265,6 +1277,7 @@ function buildPlayerMesh(teamIdx, isGK, number, name) {
   bg.strokeText(String(number), 64, 100);
   bg.fillText(String(number), 64, 100);
   const backTex = new THREE.CanvasTexture(bc); backTex.colorSpace = THREE.SRGBColorSpace;
+  grp.userData.plate = { canvas: bc, tex: backTex };
   const backPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.38),
     new THREE.MeshStandardMaterial({ map: backTex, transparent: true, roughness: 0.8 }));
   backPlate.position.set(0, 0.24, -0.235);
@@ -2044,32 +2057,91 @@ function showMatchcard() {
   cardT = 2.4;
 }
 
+function setPlayerName(p, name) {
+  const plate = p.mesh.userData.plate;
+  if (plate) {
+    const g = plate.canvas.getContext('2d');
+    g.clearRect(0, 0, plate.canvas.width, plate.canvas.height);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.55)';
+    g.font = '700 15px system-ui,sans-serif';
+    const nm = name.toUpperCase();
+    const disp = nm.length > 9 ? nm.slice(0, 9) : nm;
+    g.strokeText(disp.split('').join(' '), 64, 22);
+    g.fillStyle = '#ffffff'; g.fillText(disp.split('').join(' '), 64, 22);
+    g.font = '900 82px "Arial Black",Arial,sans-serif';
+    g.strokeText(String(p.number), 64, 100);
+    g.fillText(String(p.number), 64, 100);
+    plate.tex.needsUpdate = true;
+  }
+  p.name = name;
+}
 let controlled = players.find(p => p.team === 0 && p.name === CAPTAIN);
 const captEl = document.getElementById('captline');
-if (captEl) captEl.innerHTML = 'Aanvoerder vandaag: <b>' + CAPTAIN.toUpperCase() + '</b> &nbsp;&middot;&nbsp; Robin in doel &nbsp;&middot;&nbsp; tik op een naam om te kiezen';
+function captText() {
+  if (captEl) captEl.innerHTML = 'Aanvoerder vandaag: <b>' + CAPTAIN.toUpperCase() + '</b> &nbsp;&middot;&nbsp; ' + GK_NAME + ' in doel &nbsp;&middot;&nbsp; tik op een naam om te kiezen';
+}
+captText();
 function setCaptain(naam) {
-  if (!naam || naam === KEEPER) return;
-  const nu = players.find(p => p.team === 0 && p.name === naam);
-  if (!nu || naam === CAPTAIN) return;
+  if (!naam || naam === GK_NAME || naam === CAPTAIN) return;
+  let nu = players.find(p => p.team === 0 && p.name === naam);
+  if (!nu) {
+    nu = players.find(p => p.team === 0 && p.name === CAPTAIN);
+    if (!nu) return;
+    setPlayerName(nu, naam);
+  }
   const oude = players.find(p => p.team === 0 && p.name === CAPTAIN);
   CAPTAIN = naam;
-  if (capBandMesh && oude) oude.mesh.userData.armL.remove(capBandMesh);
+  if (capBandMesh && oude && oude !== nu) oude.mesh.userData.armL.remove(capBandMesh);
   nu.mesh.userData.armL.add(capBandMesh);
-  if (captEl) captEl.innerHTML = 'Aanvoerder vandaag: <b>' + CAPTAIN.toUpperCase() + '</b> &nbsp;&middot;&nbsp; Robin in doel';
+  captText();
   controlled = nu;
 }
+function setKeeper(naam) {
+  if (!naam || naam === GK_NAME) return;
+  const gk = players.find(p => p.team === 0 && p.isGK);
+  if (!gk) return;
+  const out = players.find(p => p.team === 0 && !p.isGK && p.name === naam);
+  if (out) setPlayerName(out, GK_NAME);
+  setPlayerName(gk, naam);
+  GK_NAME = naam;
+  if (CAPTAIN === naam) {
+    const cand = players.find(p => p.team === 0 && !p.isGK);
+    if (cand) setCaptain(cand.name);
+  }
+  captText();
+  buildChips();
+}
 const capPick = document.getElementById('cappick');
+const gkPick = document.getElementById('gkpick');
+let buildChips = () => {};
 if (capPick) {
-  for (const p of players) {
-    if (p.team !== 0 || p.isGK) continue;
+  buildChips = () => {
+    capPick.innerHTML = '';
+    for (const nm of SQUAD) {
+      if (nm === GK_NAME) continue;
+      const chip = document.createElement('span');
+      chip.className = 'chip' + (nm === CAPTAIN ? ' sel' : '');
+      chip.textContent = nm.toUpperCase();
+      chip.addEventListener('click', () => {
+        setCaptain(nm);
+        for (const c of capPick.querySelectorAll('.chip')) c.classList.toggle('sel', c.textContent === CAPTAIN.toUpperCase());
+      });
+      capPick.appendChild(chip);
+    }
+  };
+  buildChips();
+}
+if (gkPick) {
+  for (const nm of ['Robin', 'Yahya']) {
     const chip = document.createElement('span');
-    chip.className = 'chip' + (p.name === CAPTAIN ? ' sel' : '');
-    chip.textContent = p.name.toUpperCase();
+    chip.className = 'chip' + (nm === GK_NAME ? ' sel' : '');
+    chip.textContent = nm.toUpperCase();
     chip.addEventListener('click', () => {
-      setCaptain(p.name);
-      for (const c of capPick.querySelectorAll('.chip')) c.classList.toggle('sel', c.textContent === CAPTAIN.toUpperCase());
+      setKeeper(nm);
+      for (const c of gkPick.querySelectorAll('.chip')) c.classList.toggle('sel', c.textContent === GK_NAME.toUpperCase());
     });
-    capPick.appendChild(chip);
+    gkPick.appendChild(chip);
   }
 }
 

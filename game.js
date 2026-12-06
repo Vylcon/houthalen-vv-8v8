@@ -31,6 +31,7 @@ const _shuf = SQUAD.filter(n => n !== KEEPER);
 for (let i = _shuf.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [_shuf[i], _shuf[j]] = [_shuf[j], _shuf[i]]; }
 const HOMELINEUP = [KEEPER, ..._shuf.slice(0, 7)];
 let CAPTAIN = _shuf[0];
+let GK_NAME = KEEPER;
 const PLAYERNAMES = [HOMELINEUP, AWAYNAMES];
 
 /* ================= BASIS ================= */
@@ -868,6 +869,7 @@ function buildPlayerMesh(teamIdx, isGK, number, name) {
   bg.strokeText(String(number), 64, 100);
   bg.fillText(String(number), 64, 100);
   const backTex = new THREE.CanvasTexture(bc); backTex.colorSpace = THREE.SRGBColorSpace;
+  grp.userData.plate = { canvas: bc, tex: backTex };
   const backPlate = new THREE.Mesh(new THREE.PlaneGeometry(0.3, 0.38),
     new THREE.MeshStandardMaterial({ map: backTex, transparent: true, roughness: 0.8 }));
   backPlate.position.set(0, 0.24, -0.235);
@@ -1647,32 +1649,91 @@ function showMatchcard() {
   cardT = 2.4;
 }
 
+function setPlayerName(p, name) {
+  const plate = p.mesh.userData.plate;
+  if (plate) {
+    const g = plate.canvas.getContext('2d');
+    g.clearRect(0, 0, plate.canvas.width, plate.canvas.height);
+    g.textAlign = 'center'; g.textBaseline = 'middle';
+    g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.55)';
+    g.font = '700 15px system-ui,sans-serif';
+    const nm = name.toUpperCase();
+    const disp = nm.length > 9 ? nm.slice(0, 9) : nm;
+    g.strokeText(disp.split('').join(' '), 64, 22);
+    g.fillStyle = '#ffffff'; g.fillText(disp.split('').join(' '), 64, 22);
+    g.font = '900 82px "Arial Black",Arial,sans-serif';
+    g.strokeText(String(p.number), 64, 100);
+    g.fillText(String(p.number), 64, 100);
+    plate.tex.needsUpdate = true;
+  }
+  p.name = name;
+}
 let controlled = players.find(p => p.team === 0 && p.name === CAPTAIN);
 const captEl = document.getElementById('captline');
-if (captEl) captEl.innerHTML = 'Aanvoerder vandaag: <b>' + CAPTAIN.toUpperCase() + '</b> &nbsp;&middot;&nbsp; Robin in doel &nbsp;&middot;&nbsp; tik op een naam om te kiezen';
+function captText() {
+  if (captEl) captEl.innerHTML = 'Aanvoerder vandaag: <b>' + CAPTAIN.toUpperCase() + '</b> &nbsp;&middot;&nbsp; ' + GK_NAME + ' in doel &nbsp;&middot;&nbsp; tik op een naam om te kiezen';
+}
+captText();
 function setCaptain(naam) {
-  if (!naam || naam === KEEPER) return;
-  const nu = players.find(p => p.team === 0 && p.name === naam);
-  if (!nu || naam === CAPTAIN) return;
+  if (!naam || naam === GK_NAME || naam === CAPTAIN) return;
+  let nu = players.find(p => p.team === 0 && p.name === naam);
+  if (!nu) {
+    nu = players.find(p => p.team === 0 && p.name === CAPTAIN);
+    if (!nu) return;
+    setPlayerName(nu, naam);
+  }
   const oude = players.find(p => p.team === 0 && p.name === CAPTAIN);
   CAPTAIN = naam;
-  if (capBandMesh && oude) oude.mesh.userData.armL.remove(capBandMesh);
+  if (capBandMesh && oude && oude !== nu) oude.mesh.userData.armL.remove(capBandMesh);
   nu.mesh.userData.armL.add(capBandMesh);
-  if (captEl) captEl.innerHTML = 'Aanvoerder vandaag: <b>' + CAPTAIN.toUpperCase() + '</b> &nbsp;&middot;&nbsp; Robin in doel';
+  captText();
   controlled = nu;
 }
+function setKeeper(naam) {
+  if (!naam || naam === GK_NAME) return;
+  const gk = players.find(p => p.team === 0 && p.isGK);
+  if (!gk) return;
+  const out = players.find(p => p.team === 0 && !p.isGK && p.name === naam);
+  if (out) setPlayerName(out, GK_NAME);
+  setPlayerName(gk, naam);
+  GK_NAME = naam;
+  if (CAPTAIN === naam) {
+    const cand = players.find(p => p.team === 0 && !p.isGK);
+    if (cand) setCaptain(cand.name);
+  }
+  captText();
+  buildChips();
+}
 const capPick = document.getElementById('cappick');
+const gkPick = document.getElementById('gkpick');
+let buildChips = () => {};
 if (capPick) {
-  for (const p of players) {
-    if (p.team !== 0 || p.isGK) continue;
+  buildChips = () => {
+    capPick.innerHTML = '';
+    for (const nm of SQUAD) {
+      if (nm === GK_NAME) continue;
+      const chip = document.createElement('span');
+      chip.className = 'chip' + (nm === CAPTAIN ? ' sel' : '');
+      chip.textContent = nm.toUpperCase();
+      chip.addEventListener('click', () => {
+        setCaptain(nm);
+        for (const c of capPick.querySelectorAll('.chip')) c.classList.toggle('sel', c.textContent === CAPTAIN.toUpperCase());
+      });
+      capPick.appendChild(chip);
+    }
+  };
+  buildChips();
+}
+if (gkPick) {
+  for (const nm of ['Robin', 'Yahya']) {
     const chip = document.createElement('span');
-    chip.className = 'chip' + (p.name === CAPTAIN ? ' sel' : '');
-    chip.textContent = p.name.toUpperCase();
+    chip.className = 'chip' + (nm === GK_NAME ? ' sel' : '');
+    chip.textContent = nm.toUpperCase();
     chip.addEventListener('click', () => {
-      setCaptain(p.name);
-      for (const c of capPick.querySelectorAll('.chip')) c.classList.toggle('sel', c.textContent === CAPTAIN.toUpperCase());
+      setKeeper(nm);
+      for (const c of gkPick.querySelectorAll('.chip')) c.classList.toggle('sel', c.textContent === GK_NAME.toUpperCase());
     });
-    capPick.appendChild(chip);
+    gkPick.appendChild(chip);
   }
 }
 

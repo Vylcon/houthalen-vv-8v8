@@ -160,11 +160,13 @@
   body.touch #touchnote { display:block; }
   #captline { color:#9fe6a8; font-size:14px; font-weight:600; letter-spacing:.02em; margin-top:-6px; }
   #captline b { color:#7dff6e; font-weight:800; }
+  #gkpick { display:flex; gap:6px; justify-content:center; align-items:center; margin-top:8px; }
+  #gkpick .gklabel { font:700 11px/1 system-ui,sans-serif; color:#9fe6a8; letter-spacing:.1em; padding:8px 4px 8px 0; }
   #cappick { display:flex; flex-wrap:wrap; gap:6px; justify-content:center; max-width:600px; margin-top:8px; }
-  #cappick .chip { font:700 11px/1 system-ui,sans-serif; letter-spacing:.06em; padding:8px 11px; border-radius:14px;
+  #cappick .chip, #gkpick .chip { font:700 11px/1 system-ui,sans-serif; letter-spacing:.06em; padding:8px 11px; border-radius:14px;
     border:1.5px solid rgba(255,255,255,.25); background:rgba(18,42,24,.65); color:#cfe6cf; cursor:pointer;
     user-select:none; -webkit-user-select:none; touch-action:manipulation; }
-  #cappick .chip.sel { border-color:#7dff6e; color:#7dff6e; background:rgba(30,84,44,.75); }
+  #cappick .chip.sel, #gkpick .chip.sel { border-color:#7dff6e; color:#7dff6e; background:rgba(30,84,44,.75); }
   #startbtn {
     pointer-events:auto; cursor:pointer; border:none; border-radius:12px;
     background:linear-gradient(180deg,#2fae4a,#1d7c33); color:#fff;
@@ -260,6 +262,14 @@
     #sub { bottom:13%; max-width:min(520px,56vw); font-size:12px; padding:6px 12px; }
     #recpill { top:64px; }
     #minimap { width:118px; height:88px; top:48px; right:10px; }
+    #scoreboard { top:8px; gap:7px; padding:4px 10px; border-radius:8px; }
+    #scoreboard .team { font-size:11px; gap:5px; }
+    #scoreboard .team::before { width:9px; height:11px; }
+    #scoreboard .score { font-size:16px; }
+    #scoreboard .clock { font-size:11px; min-width:40px; }
+    #scoreboard .half { font-size:9px; }
+    #scoreboard .micro { display:none; }
+    #possbar { left:10px; right:10px; height:2px; }
   }
   @media (max-width: 720px) {
     #scoreboard { gap:8px; padding:6px 10px; }
@@ -377,6 +387,7 @@
      De speler met de groene ring is degene die je bestuurt — je wisselt automatisch naar de speler het dichtst bij de bal.</p>
   <p id="touchnote">Op je scherm: joystick linksonder om te lopen, SCHOT vasthouden om te schieten, PASS om te passen, INSPEL voor een inspeelbal, LOB voor een hoge bal en SPRINT om te sprinten. Loop naar een tegenstander met de bal om te tackelen — tackelen van achteren is een overtreding!</p>
   <div id="captline"></div>
+  <div id="gkpick"></div>
   <div id="cappick"></div>
   <div class="keys">
     <span class="key"><b>WASD</b> lopen</span>
