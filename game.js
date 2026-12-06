@@ -30,7 +30,7 @@ const AWAYNAMES = ['MAXIM', 'ARNE', 'LUIS', 'MATS', 'VICTOR', 'SIMON', 'EMIEL', 
 const _shuf = SQUAD.filter(n => n !== KEEPER);
 for (let i = _shuf.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [_shuf[i], _shuf[j]] = [_shuf[j], _shuf[i]]; }
 const HOMELINEUP = [KEEPER, ..._shuf.slice(0, 7)];
-const CAPTAIN = _shuf[0];
+let CAPTAIN = _shuf[0];
 const PLAYERNAMES = [HOMELINEUP, AWAYNAMES];
 
 /* ================= BASIS ================= */
@@ -43,19 +43,20 @@ renderer.setPixelRatio(Math.min(devicePixelRatio, IS_LOW ? 1.25 : IS_COARSE ? 1.
 renderer.shadowMap.enabled = !IS_LOW;
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
-renderer.toneMappingExposure = 1.08;
+renderer.toneMappingExposure = 1.1;
 container.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.fog = new THREE.Fog(0x081120, 80, 300);
+scene.fog = new THREE.Fog(0x060d18, 95, 520);
 
-/* ---------- broadcast post-fx: bloom op floodlights en LED-boards ---------- */
+/* ---------- broadcast post-fx: bloom + filmic grade (nacht-uitzending) ---------- */
 Promise.all([
   import('three/addons/postprocessing/EffectComposer.js'),
   import('three/addons/postprocessing/RenderPass.js'),
   import('three/addons/postprocessing/UnrealBloomPass.js'),
+  import('three/addons/postprocessing/ShaderPass.js'),
   import('three/addons/postprocessing/OutputPass.js'),
-]).then(([{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { OutputPass }]) => {
+]).then(([{ EffectComposer }, { RenderPass }, { UnrealBloomPass }, { ShaderPass }, { OutputPass }]) => {
   if (IS_LOW) return;
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
@@ -63,12 +64,40 @@ Promise.all([
     new THREE.Vector2(Math.round(innerWidth / 2), Math.round(innerHeight / 2)), 0.32, 0.85, 0.75);
   bloomPass.highPassUniforms['smoothWidth'].value = 0.25;
   composer.addPass(bloomPass);
+  gradePass = new ShaderPass({
+    uniforms: {
+      tDiffuse: { value: null }, uTime: { value: 0 },
+      uPivot: { value: 0.16 }, uContrast: { value: 1.15 },
+      uSaturation: { value: 1.1 },
+      uShadowTint: { value: new THREE.Vector3(0.935, 0.968, 1.036) },
+      uVignette: { value: 0.26 }, uGrain: { value: 0.006 },
+    },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0); }',
+    fragmentShader: `
+      uniform sampler2D tDiffuse; uniform float uTime, uPivot, uContrast, uSaturation, uVignette, uGrain;
+      uniform vec3 uShadowTint; varying vec2 vUv;
+      float hash(vec2 p){ return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
+      void main(){
+        vec3 c = texture2D(tDiffuse, vUv).rgb;
+        float lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        float w = 1.0 - smoothstep(0.0, 0.22, lum);
+        c = mix(c, c * uShadowTint, w);
+        c = mix(vec3(uPivot), c, uContrast);
+        lum = dot(c, vec3(0.2126, 0.7152, 0.0722));
+        c = mix(vec3(lum), c, uSaturation);
+        vec2 d = vUv - 0.5;
+        c *= 1.0 - uVignette * dot(d, d) * 2.4;
+        c += (hash(vUv * 731.7 + fract(uTime) * 91.3) - 0.5) * uGrain;
+        gl_FragColor = vec4(max(c, 0.0), 1.0);
+      }`,
+  });
+  composer.addPass(gradePass);
   composer.addPass(new OutputPass());
   composer.setSize(innerWidth, innerHeight);
 }).catch(() => {});
 
 const camera = new THREE.PerspectiveCamera(40, innerWidth / innerHeight, 0.1, 500);
-let composer = null, bloomPass = null;
+let composer = null, bloomPass = null, gradePass = null;
 function applySize() {
   camera.aspect = innerWidth / innerHeight;
   camera.updateProjectionMatrix();
@@ -446,8 +475,8 @@ function addStand(x, z, len, rotY) {
 }
 addStand(-31, 0, 80, Math.PI / 2);
 addStand(31, 0, 80, -Math.PI / 2);
-addStand(0, -44, 66, 0);
-addStand(0, 44, 66, Math.PI);
+addStand(0, -48.5, 66, 0);
+addStand(0, 48.5, 66, Math.PI);
 
 /* ---------- hoekblokken tussen de tribunes ---------- */
 for (const sx of [-1, 1]) for (const sz of [-1, 1]) {
@@ -876,12 +905,14 @@ for (let t = 0; t < 2; t++) {
 }
 
 /* ---------- aanvoerdersband (Houthalen: gekozen aanvoerder, Blauw-Wit: idx 5) ---------- */
+let capBandMesh = null;
 for (const p of players) {
   if (p.team === 0 ? p.name !== CAPTAIN : p.idx !== 5) continue;
   const band = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.06, 10),
     new THREE.MeshStandardMaterial({ color: p.team === 0 ? 0xf5c518 : 0xe04848, roughness: 0.6 }));
   band.position.y = -0.11;
   p.mesh.userData.armL.add(band);
+  if (p.team === 0) capBandMesh = band;
 }
 
 /* ---------- sectie-banners aan de relingen ---------- */
@@ -904,9 +935,9 @@ const bGroen2 = makeBannerTex('SAMEN GROEN', '#14632b', '#eaffea');
 const bBlauw = makeBannerTex('BLAUW-WIT', '#2a5fd0', '#ffffff');
 addBanner(bGroen, -27.8, -10, Math.PI / 2);
 addBanner(bGroen2, -27.8, 10, Math.PI / 2);
-addBanner(bGroen, -8, -40.85, 0);
-addBanner(bGroen2, 8, -40.85, 0);
-addBanner(bBlauw, 0, 40.85, Math.PI);
+addBanner(bGroen, -8, -45.35, 0);
+addBanner(bGroen2, 8, -45.35, 0);
+addBanner(bBlauw, 0, 45.35, Math.PI);
 
 /* ---------- scheidsrechter ---------- */
 const referee = {
@@ -1574,7 +1605,32 @@ function showMatchcard() {
 
 let controlled = players.find(p => p.team === 0 && p.name === CAPTAIN);
 const captEl = document.getElementById('captline');
-if (captEl) captEl.innerHTML = 'Aanvoerder vandaag: <b>' + CAPTAIN.toUpperCase() + '</b> &nbsp;&middot;&nbsp; Robin in doel &nbsp;&middot;&nbsp; elke wedstrijd een andere basis';
+if (captEl) captEl.innerHTML = 'Aanvoerder vandaag: <b>' + CAPTAIN.toUpperCase() + '</b> &nbsp;&middot;&nbsp; Robin in doel &nbsp;&middot;&nbsp; tik op een naam om te kiezen';
+function setCaptain(naam) {
+  if (!naam || naam === KEEPER) return;
+  const nu = players.find(p => p.team === 0 && p.name === naam);
+  if (!nu || naam === CAPTAIN) return;
+  const oude = players.find(p => p.team === 0 && p.name === CAPTAIN);
+  CAPTAIN = naam;
+  if (capBandMesh && oude) oude.mesh.userData.armL.remove(capBandMesh);
+  nu.mesh.userData.armL.add(capBandMesh);
+  if (captEl) captEl.innerHTML = 'Aanvoerder vandaag: <b>' + CAPTAIN.toUpperCase() + '</b> &nbsp;&middot;&nbsp; Robin in doel';
+  controlled = nu;
+}
+const capPick = document.getElementById('cappick');
+if (capPick) {
+  for (const p of players) {
+    if (p.team !== 0 || p.isGK) continue;
+    const chip = document.createElement('span');
+    chip.className = 'chip' + (p.name === CAPTAIN ? ' sel' : '');
+    chip.textContent = p.name.toUpperCase();
+    chip.addEventListener('click', () => {
+      setCaptain(p.name);
+      for (const c of capPick.querySelectorAll('.chip')) c.classList.toggle('sel', c.textContent === CAPTAIN.toUpperCase());
+    });
+    capPick.appendChild(chip);
+  }
+}
 
 function setBanner(text, ms, cls) {
   ui.banner.textContent = text;
@@ -2427,7 +2483,7 @@ function updateBanner(dt) {
 
 /* ================= CAMERA ================= */
 /* ---------- tv-regie-rig: lens en tilt opgelost uit beeldcompositie ---------- */
-const TV_Y = 8.4, TV_X = -33.5;
+const TV_Y = 8.4, TV_X = -24.6;
 const TV_SPAN = 33, TV_SPAN_WIDE = 36, TV_SPAN_GOAL = 3;
 const TV_DOLLY = 0.86, TV_DOLLY_MAX = 24, TV_PAN_MAX = 5;
 const TV_ANCHOR = -1.0, TV_CROP_DEF = -18.2, TV_CROP_BALL = 1.0, TV_CROP_MAN = 0.9;
@@ -2439,6 +2495,12 @@ const camState = {
   ballSm: new THREE.Vector3(0, 0.11, 0), velSm: new THREE.Vector3(),
   snap: true, seq: null, time: 0,
 };
+const STAND_VOL = [
+  { x0: -35.4, x1: -25.4, z0: -40, z1: 40 },
+  { x0: 25.4, x1: 35.4, z0: -40, z1: 40 },
+  { x0: -33, x1: 33, z0: -52.9, z1: -42.9 },
+  { x0: -33, x1: 33, z0: 42.9, z1: 52.9 },
+];
 const camDes = { p: new THREE.Vector3(), t: new THREE.Vector3(), fov: 40 };
 let replayA = Math.PI * 1.25;
 const _camLead = new THREE.Vector3();
@@ -2575,6 +2637,12 @@ function updateCamera(dt) {
   else if (camMode === 2) desireStadion(camDes);
   else if (camMode === 3) desirePoort(camDes);
   else desireReplay(camDes);
+  for (const v of STAND_VOL) {
+    if (camDes.p.x > v.x0 && camDes.p.x < v.x1 && camDes.p.z > v.z0 && camDes.p.z < v.z1 && camDes.p.y > -1 && camDes.p.y < 17.7) {
+      camDes.p.y = 18.4;
+      break;
+    }
+  }
   if (camState.snap) {
     camState.pos.copy(camDes.p); camState.tgt.copy(camDes.t); camState.fov = camDes.fov;
     camState.snap = false;
@@ -2719,7 +2787,10 @@ function loop(now) {
 
   drawMinimap();
   updateCamera(dt);
-  if (composer) composer.render();
+  if (composer) {
+    if (gradePass) gradePass.uniforms.uTime.value = now / 1000;
+    composer.render();
+  }
   else renderer.render(scene, camera);
 }
 updateHUD();
@@ -2752,5 +2823,6 @@ if (typeof window !== 'undefined') {
     get lastTouch() { return lastTouchTeam; },
     set lastTouch(v) { lastTouchTeam = v; },
     tackleStep: tryTackles,
+    get cam() { return [camera.position.x, camera.position.y, camera.position.z, camMode]; },
   };
 }
