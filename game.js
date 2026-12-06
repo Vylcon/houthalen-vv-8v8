@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createTeams } from './players.js';
 
 /* ================= INSTELLINGEN ================= */
 const FIELD = { hw: 22.5, hl: 35, goalHW: 2.5, goalH: 2, goalDepth: 1.6 };
@@ -1027,7 +1028,7 @@ const cornerScreens = ['MIJNSTADION', 'HOUTHALEN VV', 'U12 · 8v8', 'SAMEN GROEN
       g.strokeStyle = 'rgba(90,212,106,.5)'; g.lineWidth = 6; g.strokeRect(8, 8, W - 16, H - 16);
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(7, 3.9),
-      new THREE.MeshBasicMaterial({ map: s.tex, color: 0xb8bcc2 }));
+      new THREE.MeshBasicMaterial({ map: s.tex }));
     return { s, mesh };
   });
 let si = 0;
@@ -1136,14 +1137,18 @@ const _fm = new THREE.Matrix4(), _fp = new THREE.Vector3(), _fq = new THREE.Quat
 let fanT = 0, fanExcite = 0, laOlaA = 0, laOlaOn = 0;
 function updateCrowd(dt, excitement) {
   fanT += dt;
-  fanExcite = excitement;
-  laOlaOn = (fanT % 18) < 7 && excitement < 0.5 ? 1 : 0;
+  const tgt = THREE.MathUtils.clamp(excitement || 0, 0, 1);
+  fanExcite = dampF(fanExcite, tgt, tgt > fanExcite ? 6 : 1.1, dt);
+  laOlaOn = (fanT % 18) < 7 && fanExcite < 0.5 ? 1 : 0;
   laOlaA = ((fanT % 18) / 7) * Math.PI * 2 - Math.PI;
   const waveLift = laOlaOn ? 0.42 : 0;
-  if (excitement < 0.02 && !laOlaOn) return;
   for (let i = 0; i < fanN; i++) {
     const bx = fanBase[i * 4], by = fanBase[i * 4 + 1], bz = fanBase[i * 4 + 2];
-    let jy = Math.abs(Math.sin(fanT * 7 + fanBase[i * 4 + 3])) * 0.5 * excitement;
+    const ph = fanBase[i * 4 + 3];
+    const idle = Math.sin(fanT * (0.9 + (ph % 0.7)) + ph * 1.71) * 0.045;
+    const jx = Math.sin(fanT * 1.3 + ph * 2.3) * 0.05;
+    let jy = Math.abs(Math.sin(fanT * 7 + ph)) * 0.5 * fanExcite;
+    const cheer = Math.abs(Math.sin(fanT * 5 + ph * 3.1)) * 0.22 * fanExcite;
     if (laOlaOn) {
       const ang = Math.atan2(bz, bx) + Math.PI;
       let d = laOlaA - ang;
@@ -1151,11 +1156,14 @@ function updateCrowd(dt, excitement) {
       const prox = Math.min(d, Math.PI * 2 - d);
       if (prox < 0.55) jy += Math.pow(1 - prox / 0.55, 2) * waveLift;
     }
-    _fm.compose(_fp.set(bx, by + jy, bz), _fq, _fs);
+    const sc = 1 + cheer;
+    _fs.set(sc, sc, sc);
+    _fm.compose(_fp.set(bx + jx, by + jy + idle * 0.4, bz + idle * 0.6), _fq, _fs);
     fanBodies.setMatrixAt(i, _fm);
-    _fm.compose(_fp.set(bx, by + 0.44 + jy, bz), _fq, _fs);
+    _fm.compose(_fp.set(bx + jx, by + 0.44 + jy + idle * 0.4, bz + idle * 0.6), _fq, _fs);
     fanHeads.setMatrixAt(i, _fm);
   }
+  _fs.set(1, 1, 1);
   fanBodies.instanceMatrix.needsUpdate = true;
   fanHeads.instanceMatrix.needsUpdate = true;
 }
@@ -1420,22 +1428,12 @@ const contactTex = (() => {
 for (let t = 0; t < 2; t++) {
   for (let i = 0; i < FORMATION.length; i++) {
     const f = FORMATION[i];
-    const mesh = buildPlayerMesh(t, f.gk, NUMBERS[i], PLAYERNAMES[t][i]);
-    mesh.scale.multiplyScalar(0.96 + Math.random() * 0.09);
-    scene.add(mesh);
-    const contact = new THREE.Mesh(new THREE.PlaneGeometry(1.15, 1.15),
-      new THREE.MeshBasicMaterial({ map: contactTex, transparent: true, depthWrite: false }));
-    contact.rotation.x = -Math.PI / 2;
-    contact.position.y = 0.012;
-    contact.renderOrder = 1;
-    scene.add(contact);
     const sgn = t === 0 ? 1 : -1;
     players.push({
       team: t, idx: i, isGK: f.gk,
       number: NUMBERS[i],
       name: PLAYERNAMES[t][i],
-      mesh,
-      contact,
+      pp: null,
       pos: new THREE.Vector3(f.x * (t === 0 ? 1 : -1), 0, f.z * sgn),
       home: new THREE.Vector3(f.x * (t === 0 ? 1 : -1), 0, f.z * sgn),
       vel: new THREE.Vector3(),
@@ -1447,16 +1445,68 @@ for (let t = 0; t < 2; t++) {
   }
 }
 
+/* ---------- port van fifacher-spelers: procedurele atleten met kit-atlas ---------- */
+function squadSpecs(teamIdx) {
+  const sgn = teamIdx === 0 ? 1 : -1;
+  return FORMATION.map((f, i) => ({
+    n: NUMBERS[i],
+    name: PLAYERNAMES[teamIdx][i],
+    role: f.gk ? 'GK' : (i <= 4 ? 'DF' : i <= 6 ? 'MF' : 'FW'),
+    x0: f.x * (teamIdx === 0 ? 1 : -1),
+    z0: f.z * sgn,
+    facing0: teamIdx === 0 ? Math.PI / 2 : -Math.PI / 2,
+  }));
+}
+let ported = null;
+function rebuildPort() {
+  if (ported) {
+    for (const pl of ported.players) {
+      scene.remove(pl.group);
+      pl.group.traverse(o => {
+        if (o.geometry) o.geometry.dispose();
+        if (o.material) {
+          for (const k of Object.keys(o.material)) { const v = o.material[k]; if (v && v.isTexture) v.dispose(); }
+          o.material.dispose();
+        }
+      });
+    }
+    if (ported.patches) { scene.remove(ported.patches); ported.patches.dispose(); }
+  }
+  ported = createTeams({ scene, rng: Math.random, quality: IS_LOW ? 'low' : 'high' }, squadSpecs(0), squadSpecs(1));
+  for (let i = 0; i < players.length; i++) { players[i].pp = ported.players[i]; players[i].mesh = ported.players[i].group; }
+  attachCapBand();
+}
+
 /* ---------- aanvoerdersband (Houthalen: gekozen aanvoerder, Blauw-Wit: idx 5) ---------- */
 let capBandMesh = null;
-for (const p of players) {
-  if (p.team === 0 ? p.name !== CAPTAIN : p.idx !== 5) continue;
-  const band = new THREE.Mesh(new THREE.CylinderGeometry(0.068, 0.068, 0.06, 10),
-    new THREE.MeshStandardMaterial({ color: p.team === 0 ? 0xf5c518 : 0xe04848, roughness: 0.6 }));
-  band.position.y = -0.11;
-  p.mesh.userData.armL.add(band);
-  if (p.team === 0) capBandMesh = band;
+function attachCapBand() {
+  let cap = players.find(p => p.team === 0 && p.name === CAPTAIN);
+  if (!cap) cap = players.find(p => p.team === 0 && !p.isGK);
+  const arm = cap && cap.pp ? cap.pp.armL : (cap && cap.mesh && cap.mesh.userData ? cap.mesh.userData.armL : null);
+  if (!arm) return;
+  if (!capBandMesh) {
+    capBandMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.05, 10),
+      new THREE.MeshStandardMaterial({ color: 0xf5c518, roughness: 0.6 }));
+    capBandMesh.position.y = -0.09;
+  }
+  if (capBandMesh.parent) capBandMesh.parent.remove(capBandMesh);
+  arm.add(capBandMesh);
 }
+let awayBandMesh = null;
+function attachAwayBand() {
+  const cap = players.find(p => p.team === 1 && p.idx === 5);
+  const arm = cap && cap.pp ? cap.pp.armL : null;
+  if (!arm) return;
+  if (!awayBandMesh) {
+    awayBandMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.052, 0.052, 0.05, 10),
+      new THREE.MeshStandardMaterial({ color: 0xe04848, roughness: 0.6 }));
+    awayBandMesh.position.y = -0.09;
+  }
+  if (awayBandMesh.parent) awayBandMesh.parent.remove(awayBandMesh);
+  arm.add(awayBandMesh);
+}
+rebuildPort();
+attachAwayBand();
 
 /* ---------- sectie-banners aan de relingen ---------- */
 function makeBannerTex(text, bg, fg) {
@@ -2148,23 +2198,8 @@ function showMatchcard() {
 }
 
 function setPlayerName(p, name) {
-  const plate = p.mesh.userData.plate;
-  if (plate) {
-    const g = plate.canvas.getContext('2d');
-    g.clearRect(0, 0, plate.canvas.width, plate.canvas.height);
-    g.textAlign = 'center'; g.textBaseline = 'middle';
-    g.lineWidth = 4; g.strokeStyle = 'rgba(0,0,0,.55)';
-    g.font = '700 15px system-ui,sans-serif';
-    const nm = name.toUpperCase();
-    const disp = nm.length > 9 ? nm.slice(0, 9) : nm;
-    g.strokeText(disp.split('').join(' '), 64, 22);
-    g.fillStyle = '#ffffff'; g.fillText(disp.split('').join(' '), 64, 22);
-    g.font = '900 82px "Arial Black",Arial,sans-serif';
-    g.strokeText(String(p.number), 64, 100);
-    g.fillText(String(p.number), 64, 100);
-    plate.tex.needsUpdate = true;
-  }
   p.name = name;
+  if (p.pp && p.pp.repaintKitName) p.pp.repaintKitName(name.toUpperCase());
 }
 let controlled = players.find(p => p.team === 0 && p.name === CAPTAIN);
 const captEl = document.getElementById('captline');
@@ -2180,10 +2215,8 @@ function setCaptain(naam) {
     if (!nu) return;
     setPlayerName(nu, naam);
   }
-  const oude = players.find(p => p.team === 0 && p.name === CAPTAIN);
   CAPTAIN = naam;
-  if (capBandMesh && oude && oude !== nu) oude.mesh.userData.armL.remove(capBandMesh);
-  nu.mesh.userData.armL.add(capBandMesh);
+  attachCapBand();
   captText();
   controlled = nu;
 }
@@ -2192,8 +2225,10 @@ function setKeeper(naam) {
   const gk = players.find(p => p.team === 0 && p.isGK);
   if (!gk) return;
   const out = players.find(p => p.team === 0 && !p.isGK && p.name === naam);
-  if (out) setPlayerName(out, GK_NAME);
-  setPlayerName(gk, naam);
+  const oudeGK = gk.name;
+  if (out) { out.name = GK_NAME; if (out.pp && out.pp.repaintKitName) out.pp.repaintKitName(GK_NAME.toUpperCase()); }
+  gk.name = naam;
+  if (gk.pp && gk.pp.repaintKitName) gk.pp.repaintKitName(naam.toUpperCase());
   GK_NAME = naam;
   if (CAPTAIN === naam) {
     const cand = players.find(p => p.team === 0 && !p.isGK);
@@ -2914,51 +2949,19 @@ function updatePlayers(dt) {
   }
 
   for (const p of players) {
-    if (p.sinBin > 0) { p.contact.visible = false; continue; }
-    p.mesh.position.set(p.pos.x, 0, p.pos.z);
-    p.mesh.rotation.y = Math.atan2(p.facing.x, p.facing.z);
-    p.contact.position.set(p.pos.x, 0.012, p.pos.z);
-    p.contact.visible = true;
-    const sp = p.vel.length();
-    const w = Math.min(1, Math.max(0, (sp - 0.35) / 0.9));
-    p.idleT += dt;
-    p.runPhase += dt * (2.6 + sp * 1.8) * w;
-    const u = p.mesh.userData;
-    const A = w * Math.min(0.92, sp * 0.15);
-    const s = Math.sin(p.runPhase), c = Math.cos(p.runPhase);
-    let hipL = -s * A, hipR = s * A;
-    let kneeL = w * (0.22 + A * (0.4 + 1.15 * Math.max(0, c)));
-    let kneeR = w * (0.22 + A * (0.4 + 1.15 * Math.max(0, -c)));
+    if (p.sinBin > 0) { p.pp.group.visible = false; continue; }
+    p.pp.group.visible = true;
+    p.pp.setKinematics(p.pos.x, p.pos.z, p.vel.x, p.vel.z, Math.atan2(p.facing.z, p.facing.x));
     if (p.kickAnim > 0) {
       p.kickAnim -= dt;
-      const t = 1 - Math.max(0, p.kickAnim) / 0.32;
-      hipR = 0.9 - 2.3 * t;
-      kneeR = 0.3 + 1.5 * (1 - t) * (1 - t);
-    }
+      if (!p._kickFired) { p.pp.playAction('shoot'); p._kickFired = true; }
+    } else p._kickFired = false;
     if (p.celebrate > 0) {
       p.celebrate -= dt;
-      u.hipL.rotation.x = 0; u.hipR.rotation.x = 0;
-      u.kneeL.rotation.x = 0.15; u.kneeR.rotation.x = 0.15;
-      u.armL.rotation.x = -2.7; u.armR.rotation.x = -2.7;
-      u.elbL.rotation.x = u.elbR.rotation.x = -0.15;
-      u.torso.rotation.x = -0.08;
-      u.torso.rotation.z = 0;
-      p.mesh.position.y = Math.abs(Math.sin(p.celebrate * 9)) * 0.16;
-      p.mesh.rotation.x = 0;
-      continue;
+      if (!p.pp.actionBusy()) p.pp.playAction('celebrate');
     }
-    u.hipL.rotation.x = hipL;
-    u.hipR.rotation.x = hipR;
-    u.kneeL.rotation.x = kneeL;
-    u.kneeR.rotation.x = kneeR;
-    u.armL.rotation.x = s * A * 0.85;
-    u.armR.rotation.x = -s * A * 0.85;
-    u.elbL.rotation.x = u.elbR.rotation.x = -(0.45 + 0.75 * w);
-    u.torso.rotation.x = w * Math.min(0.1, sp * 0.012) + (1 - w) * Math.sin(p.idleT * 1.7) * 0.015;
-    u.torso.rotation.z = s * w * 0.045;
-    p.mesh.position.y = w * Math.abs(Math.sin(p.runPhase)) * Math.min(0.06, sp * 0.012);
-    p.mesh.rotation.x = w * Math.min(0.12, sp * 0.014);
   }
+  ported.update(dt);
 }
 
 /* ---------- bal-fysica: kwadratische luchtweerstand, effect, houtwerk ---------- */
