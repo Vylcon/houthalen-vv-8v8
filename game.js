@@ -61,7 +61,7 @@ Promise.all([
   composer = new EffectComposer(renderer);
   composer.addPass(new RenderPass(scene, camera));
   bloomPass = new UnrealBloomPass(
-    new THREE.Vector2(Math.round(innerWidth / 2), Math.round(innerHeight / 2)), 0.32, 0.85, 0.75);
+    new THREE.Vector2(Math.round(innerWidth / 2), Math.round(innerHeight / 2)), 0.32, 0.88, 0.72);
   bloomPass.highPassUniforms['smoothWidth'].value = 0.25;
   composer.addPass(bloomPass);
   gradePass = new ShaderPass({
@@ -124,8 +124,14 @@ applySize();
 /* ---------- licht ---------- */
 import('three/addons/environments/RoomEnvironment.js').then(({ RoomEnvironment }) => {
   const pmrem = new THREE.PMREMGenerator(renderer);
-  scene.environment = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+  const envScene = new RoomEnvironment();
+  scene.environment = pmrem.fromScene(envScene, 0.04).texture;
+  if ('environmentIntensity' in scene) scene.environmentIntensity = 0.05;
   pmrem.dispose();
+  envScene.traverse((o) => {
+    if (o.geometry) o.geometry.dispose();
+    if (o.material) o.material.dispose();
+  });
 }).catch(() => {});
 scene.add(new THREE.HemisphereLight(0x2b4877, 0x3f7a24, 0.34));
 scene.add(new THREE.AmbientLight(0x1b2740, 0.05));
@@ -320,7 +326,7 @@ function buildGoal(sideZ) {
 buildGoal(FIELD.hl);
 buildGoal(-FIELD.hl);
 
-/* ---------- versleten goalmcontrollers + middencirkel ---------- */
+/* ---------- versleten doelhoeken + middencirkel ---------- */
 {
   const c = document.createElement('canvas'); c.width = 128; c.height = 64;
   const g = c.getContext('2d');
@@ -659,7 +665,39 @@ function updateCrowd(dt, excitement) {
 
 const beamMat = new THREE.MeshBasicMaterial({ color: 0xbfd8ff, transparent: true, opacity: 0.05,
   side: THREE.DoubleSide, depthWrite: false, blending: THREE.AdditiveBlending, fog: false });
-function addFloodlight(x, z, withSpot) {
+function srgbEnc(x) { return x <= 0.0031308 ? 12.92 * x : 1.055 * Math.pow(x, 1 / 2.4) - 0.055; }
+const goboTex = (() => {
+  const size = IS_LOW ? 256 : 512;
+  const c = document.createElement('canvas'); c.width = c.height = size;
+  const g = c.getContext('2d');
+  const img = g.createImageData(size, size);
+  const d = img.data;
+  const warm = [1.0, 0.972, 0.905], cool = [0.85, 0.915, 1.0];
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = (x - (size - 1) / 2) / (size / 2), dy = (y - (size - 1) / 2) / (size / 2);
+      const r = Math.sqrt(dx * dx + dy * dy);
+      let v = 0;
+      if (r < 1) { const cc = Math.cos(r * Math.PI * 0.5); v = cc * cc; }
+      let t = Math.min(Math.max((r - 0.12) / 0.78, 0), 1);
+      t = t * t * (3 - 2 * t);
+      const o = (y * size + x) * 4;
+      for (let k = 0; k < 3; k++) {
+        const tint = warm[k] + (cool[k] - warm[k]) * t;
+        d[o + k] = Math.round(255 * srgbEnc(Math.min(Math.max(v * tint, 0), 1)));
+      }
+      d[o + 3] = 255;
+    }
+  }
+  g.putImageData(img, 0, 0);
+  const tex = new THREE.CanvasTexture(c);
+  tex.wrapS = tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.minFilter = THREE.LinearFilter; tex.magFilter = THREE.LinearFilter;
+  tex.generateMipmaps = false;
+  tex.needsUpdate = true;
+  return tex;
+})();
+function addFloodlight(x, z, gain, withShadow) {
   const grp = new THREE.Group();
   const pole = new THREE.Mesh(new THREE.CylinderGeometry(0.25, 0.35, 20, 8),
     new THREE.MeshStandardMaterial({ color: 0x3a4048, roughness: 0.5, metalness: 0.5 }));
@@ -678,21 +716,26 @@ function addFloodlight(x, z, withSpot) {
   beam.position.copy(lamp).add(target).multiplyScalar(0.5);
   beam.quaternion.setFromUnitVectors(new THREE.Vector3(0, 1, 0), lamp.clone().sub(target).normalize());
   scene.add(beam);
-  if (withSpot) {
-    const sp = new THREE.SpotLight(0xfff2df, 8000, 0, 0.85, 0.7, 2);
-    sp.position.copy(lamp);
-    sp.target.position.set(Math.sign(x) * 10, 0, 0);
+  const sp = new THREE.SpotLight(0xfff2df, 5500 * gain, 0, 0.82, 0.7, 2);
+  sp.position.copy(lamp);
+  sp.target.position.set(0, 0, Math.sign(z) * 12);
+  sp.map = goboTex;
+  if (withShadow) {
     sp.castShadow = true;
-    sp.shadow.mapSize.set(1024, 1024);
-    sp.shadow.camera.near = 18;
+    const shadowMapSize = IS_LOW ? 1024 : 3072;
+    sp.shadow.mapSize.set(shadowMapSize, shadowMapSize);
+    sp.shadow.camera.near = 20;
     sp.shadow.camera.far = 140;
+    sp.shadow.focus = 1;
     sp.shadow.bias = -0.00002;
-    sp.shadow.normalBias = 0.02;
-    scene.add(sp, sp.target);
+    sp.shadow.normalBias = 0.018;
   }
+  scene.add(sp, sp.target);
 }
-addFloodlight(-27, -41, true); addFloodlight(27, 41, true);
-addFloodlight(27, -41, false); addFloodlight(-27, 41, false);
+addFloodlight(-27, -41, 1.05, true);
+addFloodlight(27, -41, 0.85, false);
+addFloodlight(27, 41, 1.05, true);
+addFloodlight(-27, 41, 1.05, true);
 
 /* ================= SPELERS ================= */
 const skinTones = [0xf1c8a0, 0xd9a06b, 0xa5673f, 0x8a4b2a];
